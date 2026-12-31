@@ -11,6 +11,8 @@ import { formatCost, formatDate, getDict, isLang, pick, type Dict, type Lang } f
 import { bomTotal, getProject, listForks } from '@/lib/projects.ts';
 import type { Phase, PhaseStatus, Project } from '@/lib/schema.ts';
 
+export const dynamic = 'force-dynamic';
+
 type Props = { params: Promise<{ lang: string; slug: string }> };
 
 const load = cache((slug: string) => getProject(getDb(), slug));
@@ -168,10 +170,22 @@ export default async function ProjectPage({ params }: Props) {
           <Thumb src={project.thumbnail} category={project.category} className="rounded-lg" eager />
         )}
         <div>
-          <Link href={`/${lang}?category=${project.category}`} className="inline-flex rounded-full">
-            <CategoryTag category={project.category} label={t.category[project.category]} />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/${lang}?category=${project.category}`} className="inline-flex rounded-full">
+              <CategoryTag category={project.category} label={t.category[project.category]} />
+            </Link>
+            {project.license && (
+              <span className="inline-flex items-center rounded-full border border-line bg-sheet px-3 py-1 text-xs font-medium text-soft">
+                {t.license}: {project.license}
+              </span>
+            )}
+          </div>
           <h1 className="mt-3 text-4xl wrap-anywhere">{pick(project, 'title', lang)}</h1>
+          {project.author_name && (
+            <p className="mt-2 text-sm text-soft">
+              {t.author}: <span className="font-medium text-ink">{project.author_name}</span>
+            </p>
+          )}
           {parent && project.forked_phase && (
             <p className="mt-2 text-soft">
               {t.forkedFrom(t.phase[project.forked_phase])}{' '}
@@ -204,8 +218,15 @@ export default async function ProjectPage({ params }: Props) {
               </a>
             )}
           </div>
-          <p className="mt-4 text-sm text-soft">
-            {t.published} <time dateTime={project.created_at}>{formatDate(project.created_at, lang)}</time>
+          <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-soft">
+            <span>
+              {t.published} <time dateTime={project.created_at}>{formatDate(project.created_at, lang)}</time>
+            </span>
+            {project.updated_at && project.updated_at !== project.created_at && (
+              <span>
+                {t.updated} <time dateTime={project.updated_at}>{formatDate(project.updated_at, lang)}</time>
+              </span>
+            )}
           </p>
         </div>
       </div>

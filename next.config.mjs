@@ -1,14 +1,14 @@
 // Plain JavaScript on purpose: with next.config.ts, `next start` would install TypeScript at runtime.
 const dev = process.env.NODE_ENV === 'development';
 
-// Thumbnails and STL files may live on any https host, so img-src and connect-src allow https:.
+// Thumbnails and 3D models may live on any https host or /assets/; GLTFLoader uses blob:/data: for embedded buffers/textures.
 // Cloudflare adds its Web Analytics beacon to every page of the vcorp.ai zone.
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com${dev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' https: data: blob:",
-  "connect-src 'self' https:",
+  "connect-src 'self' https: blob: data:",
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",

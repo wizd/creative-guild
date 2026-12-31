@@ -14,63 +14,176 @@ type Labels = {
   reset: string;
   download: string;
 };
-type Info = { size: [number, number, number]; triangles: number };
+type Info = { size: [number, number, number]; triangles: number; unit: 'mm' | 'u' };
 type Stage = { reset: () => void; setWireframe: (on: boolean) => void; dispose: () => void };
 
 const MAX_OUTLINED_TRIANGLES = 200_000;
 
-/** Builds the scene. three.js is loaded only when a page actually shows a model. */
+function detectExt(url: string): string {
+  try {
+    const pathname = new URL(url, 'http://localhost').pathname.toLowerCase();
+    const dot = pathname.lastIndexOf('.');
+    return dot >= 0 ? pathname.slice(dot + 1) : 'stl';
+  } catch {
+    const clean = url.split(/[?#]/)[0].toLowerCase();
+    const dot = clean.lastIndexOf('.');
+    return dot >= 0 ? clean.slice(dot + 1) : 'stl';
+  }
+}
+
+function isGltfExt(ext: string) {
+  return ext === 'glb' || ext === 'gltf';
+}
+
+/** Builds the scene. three.js and format loaders are loaded only when a page actually shows a model. */
 async function createStage(host: HTMLElement, url: string, color: string, label: string, isStale: () => boolean) {
-  const [THREE, { OrbitControls }, { STLLoader }] = await Promise.all([
+  const ext = detectExt(url);
+  const gltfMode = isGltfExt(ext);
+  const [THREE, { OrbitControls }] = await Promise.all([
     import('three'),
     import('three/addons/controls/OrbitControls.js'),
-    import('three/addons/loaders/STLLoader.js'),
   ]);
-  const geometry = await new STLLoader().loadAsync(url);
-  if (isStale()) {
-    geometry.dispose();
-    return null;
-  }
-
-  geometry.computeBoundingBox();
-  const size = geometry.boundingBox!.getSize(new THREE.Vector3());
-  const radius = size.length() / 2;
-  if (!(radius > 0)) throw new Error('empty model');
-  const info: Info = {
-    size: [size.x, size.y, size.z],
-    triangles: Math.round(geometry.getAttribute('position').count / 3),
-  };
-  geometry.center();
 
   const scene = new THREE.Scene();
-  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.7, side: THREE.DoubleSide, flatShading: true });
-  scene.add(new THREE.Mesh(geometry, material));
+  const disposables: (() => void)[] = [];
+  const wireframeTargets: { wireframe: boolean }[] = [];
+  let outline: { visible: boolean } | null = null;
+  let info: Info;
+  let radius: number;
 
-  // Outlines keep same-facing surfaces apart. Skipped on dense scans, where they are slow and add nothing.
-  const outline = new THREE.LineSegments(
-    info.triangles <= MAX_OUTLINED_TRIANGLES ? new THREE.EdgesGeometry(geometry, 30) : new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color: '#0b1d18', transparent: true, opacity: 0.55 }),
-  );
-  scene.add(outline);
+  if (gltfMode) {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const gltf = await new GLTFLoader().loadAsync(url);
+    if (isStale()) return null;
 
-  const cell = 10 ** Math.floor(Math.log10(radius));
-  const span = cell * Math.ceil((radius * 5) / cell / 2) * 2;
-  const grid = new THREE.GridHelper(span, span / cell, '#9fd3bf', '#3c8270');
-  grid.rotateX(Math.PI / 2);
-  grid.position.z = -size.z / 2;
-  scene.add(grid);
+    const root = gltf.scene;
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    radius = size.length() / 2;
+    if (!(radius > 0)) throw new Error('empty model');
 
-  scene.add(new THREE.HemisphereLight('#ffffff', '#7d9c90', 2));
-  const sun = new THREE.DirectionalLight('#fff4e0', 2.2);
-  sun.position.set(-1, -1.2, 2);
-  scene.add(sun);
+    const center = box.getCenter(new THREE.Vector3());
+    root.position.sub(center);
+
+    let triangles = 0;
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const geom = obj.geometry;
+      if (geom) {
+        triangles += geom.index
+          ? Math.round(geom.index.count / 3)
+          : Math.round((geom.getAttribute('position')?.count ?? 0) / 3);
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (mat && 'wireframe' in mat) wireframeTargets.push(mat as { wireframe: boolean });
+      }
+    });
+
+    scene.add(root);
+    info = { size: [size.x, size.y, size.z], triangles, unit: size.length() > 10 ? 'mm' : 'u' };
+
+    const cell = 10 ** Math.floor(Math.log10(radius));
+    const span = cell * Math.ceil((radius * 5) / cell / 2) * 2;
+    const grid = new THREE.GridHelper(span, Math.max(2, Math.round(span / cell)), '#9fd3bf', '#3c8270');
+    grid.position.y = -size.y / 2;
+    scene.add(grid);
+
+    scene.add(new THREE.HemisphereLight('#ffffff', '#8fb0a3', 2.2));
+    const sun = new THREE.DirectionalLight('#fff6e8', 2.2);
+    sun.position.set(1.2, 2.0, 1.5);
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight('#d8efe6', 0.9);
+    fill.position.set(-1.5, 0.8, -1.2);
+    scene.add(fill);
+
+    disposables.push(() => {
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.geometry?.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          for (const val of Object.values(mat)) {
+            if (val instanceof THREE.Texture) val.dispose();
+          }
+          mat.dispose();
+        }
+      });
+      grid.dispose();
+    });
+  } else {
+    const { STLLoader } = await import('three/addons/loaders/STLLoader.js');
+    const geometry = await new STLLoader().loadAsync(url);
+    if (isStale()) {
+      geometry.dispose();
+      return null;
+    }
+
+    geometry.computeBoundingBox();
+    const size = geometry.boundingBox!.getSize(new THREE.Vector3());
+    radius = size.length() / 2;
+    if (!(radius > 0)) throw new Error('empty model');
+    info = {
+      size: [size.x, size.y, size.z],
+      triangles: Math.round(geometry.getAttribute('position').count / 3),
+      unit: 'mm',
+    };
+    geometry.center();
+
+    const material = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.7,
+      side: THREE.DoubleSide,
+      flatShading: true,
+    });
+    wireframeTargets.push(material);
+    scene.add(new THREE.Mesh(geometry, material));
+
+    // Outlines keep same-facing surfaces apart. Skipped on dense scans, where they are slow and add nothing.
+    const outlineLines = new THREE.LineSegments(
+      info.triangles <= MAX_OUTLINED_TRIANGLES ? new THREE.EdgesGeometry(geometry, 30) : new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: '#0b1d18', transparent: true, opacity: 0.55 }),
+    );
+    outline = outlineLines;
+    scene.add(outlineLines);
+
+    const cell = 10 ** Math.floor(Math.log10(radius));
+    const span = cell * Math.ceil((radius * 5) / cell / 2) * 2;
+    const grid = new THREE.GridHelper(span, Math.max(2, Math.round(span / cell)), '#9fd3bf', '#3c8270');
+    grid.rotateX(Math.PI / 2);
+    grid.position.z = -size.z / 2;
+    scene.add(grid);
+
+    scene.add(new THREE.HemisphereLight('#ffffff', '#7d9c90', 2));
+    const sun = new THREE.DirectionalLight('#fff4e0', 2.2);
+    sun.position.set(-1, -1.2, 2);
+    scene.add(sun);
+
+    disposables.push(() => {
+      geometry.dispose();
+      material.dispose();
+      outlineLines.geometry.dispose();
+      outlineLines.material.dispose();
+      grid.dispose();
+    });
+  }
 
   const camera = new THREE.PerspectiveCamera(32, 1, radius / 50, radius * 60);
-  camera.up.set(0, 0, 1);
-  camera.position.set(0.62, -1, 0.7).normalize().multiplyScalar(radius * 4.2);
+  if (gltfMode) {
+    camera.up.set(0, 1, 0);
+    camera.position.set(0.68, 0.55, 1.0).normalize().multiplyScalar(radius * 4.2);
+  } else {
+    camera.up.set(0, 0, 1);
+    camera.position.set(0.62, -1, 0.7).normalize().multiplyScalar(radius * 4.2);
+  }
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  if (gltfMode) {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+  }
   const canvas = renderer.domElement;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', label);
@@ -104,18 +217,14 @@ async function createStage(host: HTMLElement, url: string, color: string, label:
   const stage: Stage = {
     reset: () => controls.reset(),
     setWireframe(on) {
-      material.wireframe = on;
-      outline.visible = !on;
+      for (const target of wireframeTargets) target.wireframe = on;
+      if (outline) outline.visible = !on;
       render();
     },
     dispose() {
       observer.disconnect();
       controls.dispose();
-      geometry.dispose();
-      material.dispose();
-      outline.geometry.dispose();
-      outline.material.dispose();
-      grid.dispose();
+      for (const fn of disposables) fn();
       renderer.dispose();
       canvas.remove();
     },
@@ -131,6 +240,9 @@ export function StlViewer({ models, color, lang, labels }: { models: Model[]; co
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
   const { url } = models[active];
+  const ext = detectExt(url);
+  const downloadLabel =
+    ext === 'stl' ? labels.download : lang === 'zh' ? `下载 ${ext.toUpperCase()}` : `Download ${ext.toUpperCase()}`;
 
   useEffect(() => {
     let stale = false;
@@ -145,7 +257,7 @@ export function StlViewer({ models, color, lang, labels }: { models: Model[]; co
         setInfo(result.info);
       })
       .catch((error) => {
-        console.warn('STL preview failed', error);
+        console.warn('3D preview failed', error);
         if (!stale) setFailed(true);
       });
     return () => {
@@ -155,7 +267,7 @@ export function StlViewer({ models, color, lang, labels }: { models: Model[]; co
     };
   }, [url, color, labels.canvas]);
 
-  const mm = (value: number) => value.toLocaleString(lang, { maximumFractionDigits: 1 });
+  const dim = (value: number) => value.toLocaleString(lang, { maximumFractionDigits: info?.unit === 'u' ? 3 : 1 });
   const tool = 'inline-flex min-h-11 items-center rounded-md px-3 hover:bg-line/50 aria-pressed:bg-mat aria-pressed:text-on-mat disabled:opacity-50';
 
   return (
@@ -194,12 +306,13 @@ export function StlViewer({ models, color, lang, labels }: { models: Model[]; co
             {labels.wireframe}
           </button>
           <a href={url} download className={tool}>
-            {labels.download}
+            {downloadLabel}
           </a>
         </div>
         {info && (
           <p className="px-2 py-1 text-sm text-soft tabular-nums">
-            {labels.size} {info.size.map(mm).join(' × ')} mm · {labels.triangles} {info.triangles.toLocaleString(lang)}
+            {labels.size} {info.size.map(dim).join(' × ')} {info.unit === 'mm' ? 'mm' : 'm'} · {labels.triangles}{' '}
+            {info.triangles.toLocaleString(lang)}
           </p>
         )}
       </div>

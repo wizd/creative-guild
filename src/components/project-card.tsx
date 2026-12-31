@@ -16,6 +16,11 @@ export function ProjectCard({ project, lang, eager }: { project: Project; lang: 
         <div className="absolute top-3 left-3">
           <CategoryTag category={project.category} label={t.category[project.category]} />
         </div>
+        {project.license && (
+          <span className="absolute top-3 right-3 rounded bg-black/65 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-xs">
+            {project.license}
+          </span>
+        )}
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
         <h2 className="text-xl wrap-anywhere">
@@ -24,6 +29,11 @@ export function ProjectCard({ project, lang, eager }: { project: Project; lang: 
           </Link>
         </h2>
         <p className="line-clamp-2 text-soft wrap-anywhere">{pick(project, 'description', lang)}</p>
+        {project.author_name && (
+          <p className="truncate text-sm text-soft">
+            {t.author}: {project.author_name}
+          </p>
+        )}
         {project.forked_phase && (
           <p className="flex items-center gap-1.5 text-sm text-soft">
             <ForkIcon />

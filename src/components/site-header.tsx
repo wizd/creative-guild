@@ -14,14 +14,18 @@ export function SiteHeader({ lang }: { lang: Lang }) {
           <LogoMark />
           {t.brand}
         </Link>
-        <form action={`/${lang}`} role="search" className="order-last flex w-full sm:order-none sm:mx-auto sm:w-auto sm:max-w-md sm:flex-1">
-          <Suspense fallback={<span className="field rounded-r-none">&nbsp;</span>}>
-            <SearchInput label={t.searchPlaceholder} />
-          </Suspense>
-          <button type="submit" aria-label={t.search} className="grid w-12 place-items-center rounded-r-md border border-l-0 border-line text-ink hover:bg-line/50">
-            <SearchIcon />
-          </button>
-        </form>
+        <Suspense
+          fallback={
+            <form action={`/${lang}`} role="search" className="order-last flex w-full sm:order-none sm:mx-auto sm:w-auto sm:max-w-md sm:flex-1">
+              <span className="field rounded-r-none">&nbsp;</span>
+              <span className="grid w-12 place-items-center rounded-r-md border border-l-0 border-line text-ink">
+                <SearchIcon />
+              </span>
+            </form>
+          }
+        >
+          <SearchInput lang={lang} placeholder={t.searchPlaceholder} submitLabel={t.search} />
+        </Suspense>
         <div className="ml-auto flex items-center sm:ml-0">
           <Suspense>
             <LangSwitch lang={lang} label={t.otherLang} />

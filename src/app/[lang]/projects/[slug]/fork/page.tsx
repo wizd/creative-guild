@@ -8,6 +8,8 @@ import { getProject } from '@/lib/projects.ts';
 import { PHASE_KEYS } from '@/lib/schema.ts';
 import { createFork } from './actions.ts';
 
+export const dynamic = 'force-dynamic';
+
 type Props = {
   params: Promise<{ lang: string; slug: string }>;
   searchParams: Promise<{ phase?: string | string[] }>;
