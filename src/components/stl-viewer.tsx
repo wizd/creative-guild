@@ -347,7 +347,7 @@ async function createStage(
     // Render first frame synchronously if container already has non-zero layout dimensions.
     resize();
 
-    const disposeWebGL = () => {
+    const disposeWebGL = (releaseContext = true) => {
       if (webglDisposed) return;
       webglDisposed = true;
       observer.disconnect();
@@ -356,13 +356,20 @@ async function createStage(
       canvas.removeEventListener('webglcontextlost', onContextLost);
       controls.dispose();
       renderer.dispose();
+      if (releaseContext) {
+        try {
+          renderer.forceContextLoss();
+        } catch {
+          // Ignore if context was already lost
+        }
+      }
       canvas.remove();
     };
 
     const onContextLost = (event: Event) => {
       event.preventDefault();
       if (webglDisposed || isStale()) return;
-      disposeWebGL();
+      disposeWebGL(false);
       try {
         fallbackStage = buildSoftwareFallback();
         if (wireframeOn) fallbackStage.setWireframe(true);

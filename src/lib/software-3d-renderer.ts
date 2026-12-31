@@ -1,6 +1,13 @@
 import type * as THREE from 'three';
 import { computeSubsampleStride, linearToSrgbByte, parseHexRgb } from './model-viewer.ts';
 
+type TextureSampler = {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+  flipY: boolean;
+};
+
 export type SoftwareMeshData = {
   /** 9 floats per triangle: ax, ay, az, bx, by, bz, cx, cy, cz */
   positions: Float32Array;
@@ -8,7 +15,13 @@ export type SoftwareMeshData = {
   normals: Float32Array;
   /** 3 bytes per triangle: base sRGB r, g, b */
   colors: Uint8Array;
-  /** Number of subsampled triangles stored */
+  /** Optional 6 floats per triangle (u0,v0,u1,v1,u2,v2) when textures are present */
+  uvs: Float32Array | null;
+  /** Optional index into textures[] per triangle (-1 = untextured) */
+  texIndices: Int16Array | null;
+  /** Sampled texture buffers referenced by texIndices */
+  textures: TextureSampler[];
+  /** Number of triangles stored */
   count: number;
 };
 
@@ -18,15 +31,23 @@ export type SoftwareStageHandle = {
   dispose: () => void;
 };
 
-const DEFAULT_MAX_SW_TRIANGLES = 14_000;
+/** Keeps 100% of triangles for all typical CAD/GLB/STL models (up to 500k tris) with zero holes. */
+const DEFAULT_MAX_SW_TRIANGLES = 500_000;
+const MAX_WIREFRAME_TRIANGLES = 18_000;
 const FOV_RAD = (32 * Math.PI) / 180;
 
-type TextureSampler = {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-  flipY: boolean;
-};
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x11223344]).buffer)[0] === 0x44;
+
+function packRgba(r: number, g: number, b: number, a = 255): number {
+  if (IS_LITTLE_ENDIAN) {
+    return (((a & 255) << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255)) >>> 0;
+  }
+  return (((r & 255) << 24) | ((g & 255) << 16) | ((b & 255) << 8) | (a & 255)) >>> 0;
+}
+
+const BG_RGBA = packRgba(15, 91, 74, 255); // #0f5b4a
+const GRID_MAJOR_RGBA = packRgba(110, 170, 150, 255);
+const GRID_MINOR_RGBA = packRgba(45, 118, 99, 255);
 
 function createTextureSampler(texture: THREE.Texture | null | undefined): TextureSampler | null {
   if (!texture || !texture.image || typeof document === 'undefined') return null;
@@ -35,7 +56,7 @@ function createTextureSampler(texture: THREE.Texture | null | undefined): Textur
   const rawH = img.height || img.naturalHeight || 0;
   if (!rawW || !rawH) return null;
 
-  const maxDim = 256;
+  const maxDim = 512;
   const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
   const width = Math.max(1, Math.round(rawW * scale));
   const height = Math.max(1, Math.round(rawH * scale));
@@ -52,18 +73,6 @@ function createTextureSampler(texture: THREE.Texture | null | undefined): Textur
   } catch {
     return null;
   }
-}
-
-function sampleTexture(sampler: TextureSampler, u: number, v: number): [number, number, number] {
-  const wu = ((u % 1) + 1) % 1;
-  const wv = ((v % 1) + 1) % 1;
-  const px = Math.min(sampler.width - 1, Math.max(0, Math.floor(wu * sampler.width)));
-  const py = Math.min(
-    sampler.height - 1,
-    Math.max(0, Math.floor((sampler.flipY ? 1 - wv : wv) * sampler.height)),
-  );
-  const idx = (py * sampler.width + px) * 4;
-  return [sampler.data[idx], sampler.data[idx + 1], sampler.data[idx + 2]];
 }
 
 function getMaterialRgb(mat: unknown, fallback: [number, number, number]): [number, number, number] {
@@ -121,7 +130,7 @@ function writeFaceNormal(
   normals[n + 2] = nz;
 }
 
-/** Extracts uniformly subsampled triangles from a centered BufferGeometry (STL). */
+/** Extracts triangles from a centered BufferGeometry (STL). */
 export function extractTrianglesFromGeometry(
   geometry: THREE.BufferGeometry,
   colorHex: string,
@@ -129,12 +138,28 @@ export function extractTrianglesFromGeometry(
 ): SoftwareMeshData {
   const posAttr = geometry.getAttribute('position');
   if (!posAttr) {
-    return { positions: new Float32Array(0), normals: new Float32Array(0), colors: new Uint8Array(0), count: 0 };
+    return {
+      positions: new Float32Array(0),
+      normals: new Float32Array(0),
+      colors: new Uint8Array(0),
+      uvs: null,
+      texIndices: null,
+      textures: [],
+      count: 0,
+    };
   }
   const index = geometry.getIndex();
   const totalTris = index ? Math.floor(index.count / 3) : Math.floor(posAttr.count / 3);
   if (totalTris <= 0) {
-    return { positions: new Float32Array(0), normals: new Float32Array(0), colors: new Uint8Array(0), count: 0 };
+    return {
+      positions: new Float32Array(0),
+      normals: new Float32Array(0),
+      colors: new Uint8Array(0),
+      uvs: null,
+      texIndices: null,
+      textures: [],
+      count: 0,
+    };
   }
 
   const stride = computeSubsampleStride(totalTris, maxTriangles);
@@ -170,10 +195,10 @@ export function extractTrianglesFromGeometry(
     colors[c + 2] = b;
   }
 
-  return { positions, normals, colors, count: outCount };
+  return { positions, normals, colors, uvs: null, texIndices: null, textures: [], count: outCount };
 }
 
-/** Extracts uniformly subsampled world-space triangles with PBR/texture/vertex colors from a GLTF scene. */
+/** Extracts world-space triangles with PBR/vertex colors and per-pixel texture maps from a GLTF scene. */
 export function extractTrianglesFromGltfScene(
   root: THREE.Object3D,
   fallbackColorHex: string,
@@ -200,30 +225,53 @@ export function extractTrianglesFromGltfScene(
   });
 
   if (totalTris === 0) {
-    return { positions: new Float32Array(0), normals: new Float32Array(0), colors: new Uint8Array(0), count: 0 };
+    return {
+      positions: new Float32Array(0),
+      normals: new Float32Array(0),
+      colors: new Uint8Array(0),
+      uvs: null,
+      texIndices: null,
+      textures: [],
+      count: 0,
+    };
   }
 
-  // Allocate per-mesh sample budgets so small detail parts stay visible alongside dense meshes.
   const budgets = entries.map((e) => {
     if (totalTris <= maxTriangles) return e.triCount;
     return Math.min(e.triCount, Math.max(1, Math.round((e.triCount / totalTris) * maxTriangles)));
   });
   const totalOut = budgets.reduce((sum, n) => sum + n, 0);
 
+  // Collect all unique diffuse textures
+  const textures: TextureSampler[] = [];
+  const texIdMap = new Map<unknown, number>();
+  const getTextureIndex = (mat: unknown): number => {
+    if (!mat || typeof mat !== 'object' || !('map' in mat)) return -1;
+    const tex = (mat as { map?: THREE.Texture | null }).map;
+    if (!tex) return -1;
+    const existing = texIdMap.get(tex);
+    if (existing !== undefined) return existing;
+    const sampler = createTextureSampler(tex);
+    const id = sampler ? textures.push(sampler) - 1 : -1;
+    texIdMap.set(tex, id);
+    return id;
+  };
+
+  // Pre-scan materials so we only allocate UV arrays if at least one valid texture exists
+  let hasAnyTexture = false;
+  for (const { mesh } of entries) {
+    if (!mesh.geometry.getAttribute('uv')) continue;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (getTextureIndex(mat) >= 0) hasAnyTexture = true;
+    }
+  }
+
   const positions = new Float32Array(totalOut * 9);
   const normals = new Float32Array(totalOut * 3);
   const colors = new Uint8Array(totalOut * 3);
-
-  const samplerCache = new Map<unknown, TextureSampler | null>();
-  const getSampler = (mat: unknown): TextureSampler | null => {
-    if (!mat || typeof mat !== 'object' || !('map' in mat)) return null;
-    const tex = (mat as { map?: THREE.Texture | null }).map;
-    if (!tex) return null;
-    if (!samplerCache.has(tex)) {
-      samplerCache.set(tex, createTextureSampler(tex));
-    }
-    return samplerCache.get(tex) ?? null;
-  };
+  const uvs = hasAnyTexture ? new Float32Array(totalOut * 6) : null;
+  const texIndices = hasAnyTexture ? new Int16Array(totalOut).fill(-1) : null;
 
   let cursor = 0;
 
@@ -275,18 +323,6 @@ export function extractTrianglesFromGltfScene(
       const mat = pickMaterial(vStart);
       let [r, g, b] = getMaterialRgb(mat, fallbackRgb);
 
-      if (uvAttr) {
-        const sampler = getSampler(mat);
-        if (sampler) {
-          const u = (uvAttr.getX(i0) + uvAttr.getX(i1) + uvAttr.getX(i2)) / 3;
-          const v = (uvAttr.getY(i0) + uvAttr.getY(i1) + uvAttr.getY(i2)) / 3;
-          const [tr, tg, tb] = sampleTexture(sampler, u, v);
-          r = Math.round((tr * r) / 255);
-          g = Math.round((tg * g) / 255);
-          b = Math.round((tb * b) / 255);
-        }
-      }
-
       if (colAttr) {
         const vr = linearToSrgbByte((colAttr.getX(i0) + colAttr.getX(i1) + colAttr.getX(i2)) / 3);
         const vg = linearToSrgbByte((colAttr.getY(i0) + colAttr.getY(i1) + colAttr.getY(i2)) / 3);
@@ -300,17 +336,34 @@ export function extractTrianglesFromGltfScene(
       colors[c] = r;
       colors[c + 1] = g;
       colors[c + 2] = b;
+
+      if (uvs && texIndices && uvAttr) {
+        const texIdx = getTextureIndex(mat);
+        if (texIdx >= 0) {
+          texIndices[cursor] = texIdx;
+          const u = cursor * 6;
+          uvs[u] = uvAttr.getX(i0);
+          uvs[u + 1] = uvAttr.getY(i0);
+          uvs[u + 2] = uvAttr.getX(i1);
+          uvs[u + 3] = uvAttr.getY(i1);
+          uvs[u + 4] = uvAttr.getX(i2);
+          uvs[u + 5] = uvAttr.getY(i2);
+        }
+      }
+
       cursor++;
     }
   }
 
-  return { positions, normals, colors, count: cursor };
+  return { positions, normals, colors, uvs, texIndices, textures, count: cursor };
 }
 
 /**
- * Interactive Canvas 2D software 3D renderer (painter's algorithm + directional/hemisphere shading +
- * wireframe + pointer orbit drag + click-to-zoom wheel + ground grid).
- * Activates automatically whenever WebGL2 is unavailable or context is lost.
+ * Interactive Canvas 2D Software Z-Buffer 3D Renderer:
+ * - O(N) typed-array depth buffer + scanline rasterizer (renders 100% of triangles solidly, zero holes)
+ * - Perspective-correct per-pixel texture mapping for textured GLBs
+ * - Two-sided hemisphere + key + fill + rim shading, depth-tested ground grid, wireframe toggle
+ * - Adaptive resolution during drag for smooth interactive rotation, full crisp render on release
  */
 export function createSoftware2DStage(
   host: HTMLElement,
@@ -338,9 +391,7 @@ export function createSoftware2DStage(
   const { radius, size } = bounds;
   const { gltfMode } = options;
 
-  // Match Three.js initial camera orientation exactly:
-  // GLTF (Y-up): dir (0.68, 0.55, 1.0)
-  // STL  (Z-up): dir (0.62, -1.0, 0.7)
+  // Match Three.js initial camera orientation exactly
   const initTheta = gltfMode ? Math.atan2(0.68, 1.0) : Math.atan2(-1.0, 0.62);
   const initPhi = gltfMode
     ? Math.asin(0.55 / Math.hypot(0.68, 0.55, 1.0))
@@ -352,29 +403,30 @@ export function createSoftware2DStage(
   let distance = initDistance;
   let wireframe = false;
   let enableZoom = false;
-  let width = 0;
-  let height = 0;
-  let dpr = 1;
+  let cssW = 0;
+  let cssH = 0;
   let rafId = 0;
   let disposed = false;
+  let dragging = false;
 
-  // Pre-compute ground grid line endpoints in world space
+  // Reusable Z-buffer & ImageData (allocated on resize or quality switch)
+  let bufW = 0;
+  let bufH = 0;
+  let zBuf = new Float32Array(0);
+  let imageData: ImageData | null = null;
+  let colorBuf = new Uint32Array(0);
+  let lowResCanvas: HTMLCanvasElement | null = null;
+  let lowResCtx: CanvasRenderingContext2D | null = null;
+
+  // Pre-compute ground grid geometry
   const cell = 10 ** Math.floor(Math.log10(Math.max(radius, 1e-6)));
   const span = cell * Math.ceil((radius * 5) / cell / 2) * 2;
   const divisions = Math.min(24, Math.max(2, Math.round(span / cell)));
   const halfSpan = span / 2;
-  const step = span / divisions;
+  const gridStep = span / divisions;
   const gridFloor = gltfMode ? -size[1] / 2 : -size[2] / 2;
 
-  // Pre-allocated sort buffers to avoid GC churn during pointer drag
-  const triCount = mesh.count;
-  const order = new Int32Array(triCount);
-  const depths = new Float32Array(triCount);
-  const projX = new Float32Array(triCount * 3);
-  const projY = new Float32Array(triCount * 3);
-  const shade = new Float32Array(triCount);
-
-  // Normalized key & fill light vectors in world space
+  // Normalized key & fill light directions
   const keyRaw = gltfMode ? [1.2, 2.0, 1.5] : [-1.0, -1.2, 2.0];
   const keyLen = Math.hypot(keyRaw[0], keyRaw[1], keyRaw[2]);
   const lx = keyRaw[0] / keyLen;
@@ -386,6 +438,15 @@ export function createSoftware2DStage(
   const fx = fillRaw[0] / fillLen;
   const fy = fillRaw[1] / fillLen;
   const fz = fillRaw[2] / fillLen;
+
+  function ensureBuffers(w: number, h: number) {
+    if (bufW === w && bufH === h && imageData) return;
+    bufW = w;
+    bufH = h;
+    zBuf = new Float32Array(w * h);
+    imageData = new ImageData(w, h);
+    colorBuf = new Uint32Array(imageData.data.buffer);
+  }
 
   function getCameraBasis() {
     const cosPhi = Math.cos(phi);
@@ -401,7 +462,6 @@ export function createSoftware2DStage(
     let uz: number;
 
     if (gltfMode) {
-      // Y-up spherical coordinates
       cx = distance * cosPhi * sinTheta;
       cy = distance * sinPhi;
       cz = distance * cosPhi * cosTheta;
@@ -409,7 +469,6 @@ export function createSoftware2DStage(
       uy = 1;
       uz = 0;
     } else {
-      // Z-up spherical coordinates
       cx = distance * cosPhi * cosTheta;
       cy = distance * cosPhi * sinTheta;
       cz = distance * sinPhi;
@@ -418,13 +477,11 @@ export function createSoftware2DStage(
       uz = 1;
     }
 
-    // forward points from camera toward origin
     const invD = 1 / (Math.hypot(cx, cy, cz) || 1);
     const fdx = -cx * invD;
     const fdy = -cy * invD;
     const fdz = -cz * invD;
 
-    // right = normalize(forward x worldUp)
     let rx = fdy * uz - fdz * uy;
     let ry = fdz * ux - fdx * uz;
     let rz = fdx * uy - fdy * ux;
@@ -433,7 +490,6 @@ export function createSoftware2DStage(
     ry /= rLen;
     rz /= rLen;
 
-    // camUp = right x forward
     const cux = ry * fdz - rz * fdy;
     const cuy = rz * fdx - rx * fdz;
     const cuz = rx * fdy - ry * fdx;
@@ -441,56 +497,79 @@ export function createSoftware2DStage(
     return { cx, cy, cz, rx, ry, rz, cux, cuy, cuz, fdx, fdy, fdz };
   }
 
-  function renderNow() {
-    if (disposed || !ctx || width <= 0 || height <= 0) return;
+  function drawLineZ(
+    W: number,
+    H: number,
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    rgba: number,
+  ) {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
+    if (steps <= 0 || steps > W + H) return;
+    const sx = dx / steps;
+    const sy = dy / steps;
+    const sz = (z1 - z0) / steps;
+    let x = x0;
+    let y = y0;
+    let z = z0;
+    for (let i = 0; i <= steps; i++) {
+      const px = x | 0;
+      const py = y | 0;
+      if (px >= 0 && px < W && py >= 0 && py < H) {
+        const idx = py * W + px;
+        if (z < zBuf[idx]) {
+          zBuf[idx] = z;
+          colorBuf[idx] = rgba;
+        }
+      }
+      x += sx;
+      y += sy;
+      z += sz;
+    }
+  }
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
+  function renderWireframe(W: number, H: number, basis: ReturnType<typeof getCameraBasis>) {
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0f5b4a';
+    ctx.fillRect(0, 0, W, H);
 
-    const basis = getCameraBasis();
-    const focal = height / 2 / Math.tan(FOV_RAD / 2);
-    const halfW = width / 2;
-    const halfH = height / 2;
+    const focal = H / 2 / Math.tan(FOV_RAD / 2);
+    const halfW = W / 2;
+    const halfH = H / 2;
     const near = radius / 50;
 
-    const projectPoint = (wx: number, wy: number, wz: number): [number, number, number] | null => {
+    const project = (wx: number, wy: number, wz: number): [number, number] | null => {
       const dx = wx - basis.cx;
       const dy = wy - basis.cy;
       const dz = wz - basis.cz;
       const z = dx * basis.fdx + dy * basis.fdy + dz * basis.fdz;
       if (z <= near) return null;
-      const x = dx * basis.rx + dy * basis.ry + dz * basis.rz;
-      const y = dx * basis.cux + dy * basis.cuy + dz * basis.cuz;
-      const scale = focal / z;
-      return [halfW + x * scale, halfH - y * scale, z];
+      const s = focal / z;
+      return [halfW + (dx * basis.rx + dy * basis.ry + dz * basis.rz) * s, halfH - (dx * basis.cux + dy * basis.cuy + dz * basis.cuz) * s];
     };
 
-    // 1. Draw subtle ground reference grid
+    // Grid
     ctx.lineWidth = 1;
     for (let i = 0; i <= divisions; i++) {
-      const coord = -halfSpan + i * step;
-      const isCenter = Math.abs(coord) < step * 0.1;
-      ctx.strokeStyle = isCenter ? 'rgba(159, 211, 191, 0.45)' : 'rgba(60, 130, 112, 0.45)';
-
-      const p1 = gltfMode
-        ? projectPoint(coord, gridFloor, -halfSpan)
-        : projectPoint(coord, -halfSpan, gridFloor);
-      const p2 = gltfMode
-        ? projectPoint(coord, gridFloor, halfSpan)
-        : projectPoint(coord, halfSpan, gridFloor);
+      const coord = -halfSpan + i * gridStep;
+      ctx.strokeStyle = Math.abs(coord) < gridStep * 0.1 ? 'rgba(159, 211, 191, 0.45)' : 'rgba(60, 130, 112, 0.45)';
+      const p1 = gltfMode ? project(coord, gridFloor, -halfSpan) : project(coord, -halfSpan, gridFloor);
+      const p2 = gltfMode ? project(coord, gridFloor, halfSpan) : project(coord, halfSpan, gridFloor);
       if (p1 && p2) {
         ctx.beginPath();
         ctx.moveTo(p1[0], p1[1]);
         ctx.lineTo(p2[0], p2[1]);
         ctx.stroke();
       }
-
-      const q1 = gltfMode
-        ? projectPoint(-halfSpan, gridFloor, coord)
-        : projectPoint(-halfSpan, coord, gridFloor);
-      const q2 = gltfMode
-        ? projectPoint(halfSpan, gridFloor, coord)
-        : projectPoint(halfSpan, coord, gridFloor);
+      const q1 = gltfMode ? project(-halfSpan, gridFloor, coord) : project(-halfSpan, coord, gridFloor);
+      const q2 = gltfMode ? project(halfSpan, gridFloor, coord) : project(halfSpan, coord, gridFloor);
       if (q1 && q2) {
         ctx.beginPath();
         ctx.moveTo(q1[0], q1[1]);
@@ -499,116 +578,339 @@ export function createSoftware2DStage(
       }
     }
 
-    // 2. Project & shade triangles
+    const pos = mesh.positions;
+    const cols = mesh.colors;
+    const stride = computeSubsampleStride(mesh.count, MAX_WIREFRAME_TRIANGLES);
+    const drawCount = Math.min(mesh.count, Math.floor(mesh.count / stride));
+    ctx.lineWidth = 0.8;
+
+    for (let k = 0; k < drawCount; k++) {
+      const i = Math.min(mesh.count - 1, Math.floor(k * stride));
+      const p = i * 9;
+      const a = project(pos[p], pos[p + 1], pos[p + 2]);
+      const b = project(pos[p + 3], pos[p + 4], pos[p + 5]);
+      const c = project(pos[p + 6], pos[p + 7], pos[p + 8]);
+      if (!a || !b || !c) continue;
+      const ci = i * 3;
+      const r = Math.min(255, Math.round(cols[ci] * 0.85 + 45));
+      const g = Math.min(255, Math.round(cols[ci + 1] * 0.85 + 45));
+      const bl = Math.min(255, Math.round(cols[ci + 2] * 0.85 + 45));
+      ctx.strokeStyle = `rgba(${r},${g},${bl},0.78)`;
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.lineTo(c[0], c[1]);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  function renderNow(interactive = false) {
+    if (disposed || !ctx || cssW <= 0 || cssH <= 0) return;
+
+    const basis = getCameraBasis();
+
+    if (wireframe) {
+      renderWireframe(canvas.width, canvas.height, basis);
+      return;
+    }
+
+    // Use half resolution during active drag on very dense meshes (>60k tris), full resolution on idle
+    const useLowRes = interactive && mesh.count > 60_000;
+    const W = useLowRes ? Math.max(160, Math.round(cssW * 0.5)) : canvas.width;
+    const H = useLowRes ? Math.max(120, Math.round(cssH * 0.5)) : canvas.height;
+
+    ensureBuffers(W, H);
+    zBuf.fill(Infinity);
+    colorBuf.fill(BG_RGBA);
+
+    const focal = H / 2 / Math.tan(FOV_RAD / 2);
+    const halfW = W / 2;
+    const halfH = H / 2;
+    const near = radius / 50;
+
+    // 1. Depth-tested ground reference grid
+    const projectGrid = (wx: number, wy: number, wz: number): [number, number, number] | null => {
+      const dx = wx - basis.cx;
+      const dy = wy - basis.cy;
+      const dz = wz - basis.cz;
+      const z = dx * basis.fdx + dy * basis.fdy + dz * basis.fdz;
+      if (z <= near) return null;
+      const s = focal / z;
+      return [
+        halfW + (dx * basis.rx + dy * basis.ry + dz * basis.rz) * s,
+        halfH - (dx * basis.cux + dy * basis.cuy + dz * basis.cuz) * s,
+        z,
+      ];
+    };
+
+    for (let i = 0; i <= divisions; i++) {
+      const coord = -halfSpan + i * gridStep;
+      const rgba = Math.abs(coord) < gridStep * 0.1 ? GRID_MAJOR_RGBA : GRID_MINOR_RGBA;
+      const p1 = gltfMode ? projectGrid(coord, gridFloor, -halfSpan) : projectGrid(coord, -halfSpan, gridFloor);
+      const p2 = gltfMode ? projectGrid(coord, gridFloor, halfSpan) : projectGrid(coord, halfSpan, gridFloor);
+      if (p1 && p2) drawLineZ(W, H, p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], rgba);
+
+      const q1 = gltfMode ? projectGrid(-halfSpan, gridFloor, coord) : projectGrid(-halfSpan, coord, gridFloor);
+      const q2 = gltfMode ? projectGrid(halfSpan, gridFloor, coord) : projectGrid(halfSpan, coord, gridFloor);
+      if (q1 && q2) drawLineZ(W, H, q1[0], q1[1], q1[2], q2[0], q2[1], q2[2], rgba);
+    }
+
+    // 2. Z-buffer rasterize ALL triangles (zero subsampling holes!)
     const pos = mesh.positions;
     const norm = mesh.normals;
-    let visibleCount = 0;
+    const cols = mesh.colors;
+    const uvs = mesh.uvs;
+    const texIndices = mesh.texIndices;
+    const textures = mesh.textures;
+    const triCount = mesh.count;
+
+    const { cx: camX, cy: camY, cz: camZ, rx, ry, rz, cux, cuy, cuz, fdx, fdy, fdz } = basis;
 
     for (let i = 0; i < triCount; i++) {
       const p = i * 9;
-      const d0x = pos[p] - basis.cx;
-      const d0y = pos[p + 1] - basis.cy;
-      const d0z = pos[p + 2] - basis.cz;
-      const z0 = d0x * basis.fdx + d0y * basis.fdy + d0z * basis.fdz;
+      const d0x = pos[p] - camX;
+      const d0y = pos[p + 1] - camY;
+      const d0z = pos[p + 2] - camZ;
+      const z0 = d0x * fdx + d0y * fdy + d0z * fdz;
       if (z0 <= near) continue;
 
-      const d1x = pos[p + 3] - basis.cx;
-      const d1y = pos[p + 4] - basis.cy;
-      const d1z = pos[p + 5] - basis.cz;
-      const z1 = d1x * basis.fdx + d1y * basis.fdy + d1z * basis.fdz;
+      const d1x = pos[p + 3] - camX;
+      const d1y = pos[p + 4] - camY;
+      const d1z = pos[p + 5] - camZ;
+      const z1 = d1x * fdx + d1y * fdy + d1z * fdz;
       if (z1 <= near) continue;
 
-      const d2x = pos[p + 6] - basis.cx;
-      const d2y = pos[p + 7] - basis.cy;
-      const d2z = pos[p + 8] - basis.cz;
-      const z2 = d2x * basis.fdx + d2y * basis.fdy + d2z * basis.fdz;
+      const d2x = pos[p + 6] - camX;
+      const d2y = pos[p + 7] - camY;
+      const d2z = pos[p + 8] - camZ;
+      const z2 = d2x * fdx + d2y * fdy + d2z * fdz;
       if (z2 <= near) continue;
 
       const s0 = focal / z0;
       const s1 = focal / z1;
       const s2 = focal / z2;
 
-      const idx3 = i * 3;
-      projX[idx3] = halfW + (d0x * basis.rx + d0y * basis.ry + d0z * basis.rz) * s0;
-      projY[idx3] = halfH - (d0x * basis.cux + d0y * basis.cuy + d0z * basis.cuz) * s0;
-      projX[idx3 + 1] = halfW + (d1x * basis.rx + d1y * basis.ry + d1z * basis.rz) * s1;
-      projY[idx3 + 1] = halfH - (d1x * basis.cux + d1y * basis.cuy + d1z * basis.cuz) * s1;
-      projX[idx3 + 2] = halfW + (d2x * basis.rx + d2y * basis.ry + d2z * basis.rz) * s2;
-      projY[idx3 + 2] = halfH - (d2x * basis.cux + d2y * basis.cuy + d2z * basis.cuz) * s2;
+      let x0 = halfW + (d0x * rx + d0y * ry + d0z * rz) * s0;
+      let y0 = halfH - (d0x * cux + d0y * cuy + d0z * cuz) * s0;
+      let x1 = halfW + (d1x * rx + d1y * ry + d1z * rz) * s1;
+      let y1 = halfH - (d1x * cux + d1y * cuy + d1z * cuz) * s1;
+      let x2 = halfW + (d2x * rx + d2y * ry + d2z * rz) * s2;
+      let y2 = halfH - (d2x * cux + d2y * cuy + d2z * cuz) * s2;
 
-      // Two-sided normal aligned toward camera so DoubleSide surfaces render brightly
-      let nx = norm[idx3];
-      let ny = norm[idx3 + 1];
-      let nz = norm[idx3 + 2];
-      const camDot = nx * basis.fdx + ny * basis.fdy + nz * basis.fdz;
+      const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2)));
+      const maxX = Math.min(W - 1, Math.ceil(Math.max(x0, x1, x2)));
+      if (minX > maxX) continue;
+      const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2)));
+      const maxY = Math.min(H - 1, Math.ceil(Math.max(y0, y1, y2)));
+      if (minY > maxY) continue;
+
+      // Two-sided hemisphere + key + fill + subtle rim shading
+      const nIdx = i * 3;
+      let nx = norm[nIdx];
+      let ny = norm[nIdx + 1];
+      let nz = norm[nIdx + 2];
+      const camDot = nx * fdx + ny * fdy + nz * fdz;
       if (camDot > 0) {
         nx = -nx;
         ny = -ny;
         nz = -nz;
       }
-
       const upDot = gltfMode ? ny : nz;
-      const hemi = 0.44 + 0.16 * upDot;
-      const key = Math.max(0, nx * lx + ny * ly + nz * lz) * 0.56;
-      const fill = Math.max(0, nx * fx + ny * fy + nz * fz) * 0.22;
-      const rim = Math.max(0, -camDot) * 0.12;
-      shade[i] = Math.min(1.22, Math.max(0.24, hemi + key + fill + rim));
+      const shade = Math.min(
+        1.22,
+        Math.max(
+          0.24,
+          0.44 +
+            0.16 * upDot +
+            Math.max(0, nx * lx + ny * ly + nz * lz) * 0.56 +
+            Math.max(0, nx * fx + ny * fy + nz * fz) * 0.22 +
+            Math.max(0, -camDot) * 0.1,
+        ),
+      );
 
-      depths[i] = (z0 + z1 + z2) / 3;
-      order[visibleCount++] = i;
+      const baseR = cols[nIdx];
+      const baseG = cols[nIdx + 1];
+      const baseB = cols[nIdx + 2];
+      const texIdx = texIndices ? texIndices[i] : -1;
+      const sampler = texIdx >= 0 ? textures[texIdx] : null;
+
+      // Micro-triangle fast path (huge win for dense 100k-420k tri meshes)
+      if (!sampler && maxX - minX <= 1 && maxY - minY <= 1) {
+        const px = Math.max(0, Math.min(W - 1, Math.round((x0 + x1 + x2) * 0.33333334)));
+        const py = Math.max(0, Math.min(H - 1, Math.round((y0 + y1 + y2) * 0.33333334)));
+        const idx = py * W + px;
+        const zAvg = (z0 + z1 + z2) * 0.33333334;
+        if (zAvg < zBuf[idx]) {
+          zBuf[idx] = zAvg;
+          colorBuf[idx] = packRgba(
+            Math.min(255, Math.round(baseR * shade)),
+            Math.min(255, Math.round(baseG * shade)),
+            Math.min(255, Math.round(baseB * shade)),
+          );
+        }
+        continue;
+      }
+
+      let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+      if (Math.abs(area) < 1e-4) continue;
+
+      let tz0 = z0;
+      let tz1 = z1;
+      let tz2 = z2;
+      let u0 = 0;
+      let v0 = 0;
+      let u1 = 0;
+      let v1 = 0;
+      let u2 = 0;
+      let v2 = 0;
+      if (sampler && uvs) {
+        const ui = i * 6;
+        u0 = uvs[ui];
+        v0 = uvs[ui + 1];
+        u1 = uvs[ui + 2];
+        v1 = uvs[ui + 3];
+        u2 = uvs[ui + 4];
+        v2 = uvs[ui + 5];
+      }
+
+      if (area < 0) {
+        area = -area;
+        let tmp = x1; x1 = x2; x2 = tmp;
+        tmp = y1; y1 = y2; y2 = tmp;
+        tmp = tz1; tz1 = tz2; tz2 = tmp;
+        if (sampler) {
+          tmp = u1; u1 = u2; u2 = tmp;
+          tmp = v1; v1 = v2; v2 = tmp;
+        }
+      }
+
+      const invArea = 1 / area;
+      const a0 = y1 - y2;
+      const b0 = x2 - x1;
+      const a1 = y2 - y0;
+      const b1 = x0 - x2;
+      const a2 = y0 - y1;
+      const b2 = x1 - x0;
+
+      const startX = minX + 0.5;
+      const startY = minY + 0.5;
+      let rowW0 = (x2 - x1) * (startY - y1) - (y2 - y1) * (startX - x1);
+      let rowW1 = (x0 - x2) * (startY - y2) - (y0 - y2) * (startX - x2);
+      let rowW2 = (x1 - x0) * (startY - y0) - (y1 - y0) * (startX - x0);
+
+      if (!sampler) {
+        const packed = packRgba(
+          Math.min(255, Math.round(baseR * shade)),
+          Math.min(255, Math.round(baseG * shade)),
+          Math.min(255, Math.round(baseB * shade)),
+        );
+        for (let py = minY; py <= maxY; py++) {
+          let w0 = rowW0;
+          let w1 = rowW1;
+          let w2 = rowW2;
+          let idx = py * W + minX;
+          for (let px = minX; px <= maxX; px++) {
+            if (w0 >= 0 && w1 >= 0 && w2 >= 0) {
+              const z = (w0 * tz0 + w1 * tz1 + w2 * tz2) * invArea;
+              if (z < zBuf[idx]) {
+                zBuf[idx] = z;
+                colorBuf[idx] = packed;
+              }
+            }
+            w0 += a0;
+            w1 += a1;
+            w2 += a2;
+            idx++;
+          }
+          rowW0 += b0;
+          rowW1 += b1;
+          rowW2 += b2;
+        }
+      } else {
+        // Perspective-correct per-pixel texture sampling
+        const iz0 = 1 / tz0;
+        const iz1 = 1 / tz1;
+        const iz2 = 1 / tz2;
+        const u0z = u0 * iz0;
+        const v0z = v0 * iz0;
+        const u1z = u1 * iz1;
+        const v1z = v1 * iz1;
+        const u2z = u2 * iz2;
+        const v2z = v2 * iz2;
+        const tw = sampler.width;
+        const th = sampler.height;
+        const tData = sampler.data;
+        const flipY = sampler.flipY;
+        const rScale = (baseR * shade) / 255;
+        const gScale = (baseG * shade) / 255;
+        const bScale = (baseB * shade) / 255;
+
+        for (let py = minY; py <= maxY; py++) {
+          let w0 = rowW0;
+          let w1 = rowW1;
+          let w2 = rowW2;
+          let idx = py * W + minX;
+          for (let px = minX; px <= maxX; px++) {
+            if (w0 >= 0 && w1 >= 0 && w2 >= 0) {
+              const l0 = w0 * invArea;
+              const l1 = w1 * invArea;
+              const l2 = w2 * invArea;
+              const invZ = l0 * iz0 + l1 * iz1 + l2 * iz2;
+              const z = 1 / invZ;
+              if (z < zBuf[idx]) {
+                zBuf[idx] = z;
+                const u = (l0 * u0z + l1 * u1z + l2 * u2z) * z;
+                const v = (l0 * v0z + l1 * v1z + l2 * v2z) * z;
+                const wu = u - Math.floor(u);
+                const wv = v - Math.floor(v);
+                const tx = Math.min(tw - 1, Math.max(0, Math.floor(wu * tw)));
+                const ty = Math.min(th - 1, Math.max(0, Math.floor((flipY ? 1 - wv : wv) * th)));
+                const ti = (ty * tw + tx) * 4;
+                colorBuf[idx] = packRgba(
+                  Math.min(255, Math.round(tData[ti] * rScale)),
+                  Math.min(255, Math.round(tData[ti + 1] * gScale)),
+                  Math.min(255, Math.round(tData[ti + 2] * bScale)),
+                );
+              }
+            }
+            w0 += a0;
+            w1 += a1;
+            w2 += a2;
+            idx++;
+          }
+          rowW0 += b0;
+          rowW1 += b1;
+          rowW2 += b2;
+        }
+      }
     }
 
-    // 3. Sort back-to-front (painter's algorithm)
-    const activeOrder = order.subarray(0, visibleCount);
-    activeOrder.sort((a, b) => depths[b] - depths[a]);
-
-    // 4. Rasterize
-    const cols = mesh.colors;
-    ctx.lineJoin = 'round';
-    if (wireframe) {
-      ctx.lineWidth = 0.75;
-      for (let k = 0; k < visibleCount; k++) {
-        const i = activeOrder[k];
-        const idx3 = i * 3;
-        const r = Math.min(255, Math.round(cols[idx3] * 0.85 + 45));
-        const g = Math.min(255, Math.round(cols[idx3 + 1] * 0.85 + 45));
-        const b = Math.min(255, Math.round(cols[idx3 + 2] * 0.85 + 45));
-        ctx.strokeStyle = `rgba(${r},${g},${b},0.78)`;
-        ctx.beginPath();
-        ctx.moveTo(projX[idx3], projY[idx3]);
-        ctx.lineTo(projX[idx3 + 1], projY[idx3 + 1]);
-        ctx.lineTo(projX[idx3 + 2], projY[idx3 + 2]);
-        ctx.closePath();
-        ctx.stroke();
+    // 3. Blit to visible canvas
+    if (useLowRes && imageData) {
+      if (!lowResCanvas) {
+        lowResCanvas = document.createElement('canvas');
+        lowResCtx = lowResCanvas.getContext('2d');
       }
-    } else {
-      ctx.lineWidth = 0.55;
-      for (let k = 0; k < visibleCount; k++) {
-        const i = activeOrder[k];
-        const idx3 = i * 3;
-        const s = shade[i];
-        const r = Math.min(255, Math.round(cols[idx3] * s));
-        const g = Math.min(255, Math.round(cols[idx3 + 1] * s));
-        const b = Math.min(255, Math.round(cols[idx3 + 2] * s));
-        const fillStyle = `rgb(${r},${g},${b})`;
-        ctx.fillStyle = fillStyle;
-        ctx.strokeStyle = fillStyle;
-        ctx.beginPath();
-        ctx.moveTo(projX[idx3], projY[idx3]);
-        ctx.lineTo(projX[idx3 + 1], projY[idx3 + 1]);
-        ctx.lineTo(projX[idx3 + 2], projY[idx3 + 2]);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+      if (lowResCanvas && lowResCtx) {
+        if (lowResCanvas.width !== W || lowResCanvas.height !== H) {
+          lowResCanvas.width = W;
+          lowResCanvas.height = H;
+        }
+        lowResCtx.putImageData(imageData, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(lowResCanvas, 0, 0, canvas.width, canvas.height);
       }
+    } else if (imageData) {
+      ctx.putImageData(imageData, 0, 0);
     }
   }
 
-  function scheduleRender() {
+  function scheduleRender(interactive: boolean) {
     if (rafId || disposed) return;
     rafId = requestAnimationFrame(() => {
       rafId = 0;
-      renderNow();
+      renderNow(interactive);
     });
   }
 
@@ -616,16 +918,16 @@ export function createSoftware2DStage(
     const w = host.clientWidth;
     const h = host.clientHeight;
     if (!w || !h) return;
-    width = w;
-    height = h;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.round(width * dpr));
-    canvas.height = Math.max(1, Math.round(height * dpr));
-    renderNow();
+    cssW = w;
+    cssH = h;
+    // Cap software backing store pixel ratio at 1.25 for crispness + fast full-mesh rasterization
+    const scale = Math.min(window.devicePixelRatio || 1, 1.25);
+    canvas.width = Math.max(1, Math.round(cssW * scale));
+    canvas.height = Math.max(1, Math.round(cssH * scale));
+    renderNow(false);
   }
 
   // Pointer orbit controls
-  let dragging = false;
   let activePointerId: number | null = null;
   let lastX = 0;
   let lastY = 0;
@@ -654,14 +956,19 @@ export function createSoftware2DStage(
     const sensitivity = 0.008;
     theta -= dx * sensitivity;
     phi = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, phi + dy * sensitivity));
-    scheduleRender();
+    scheduleRender(true);
   };
 
   const endDrag = (e: PointerEvent) => {
     if (activePointerId !== null && e.pointerId !== activePointerId) return;
+    const wasDragging = dragging;
     dragging = false;
     activePointerId = null;
     canvas.style.cursor = 'grab';
+    if (wasDragging) {
+      // Re-render at full crisp resolution once drag completes
+      renderNow(false);
+    }
   };
 
   const onPointerLeave = () => {
@@ -673,7 +980,7 @@ export function createSoftware2DStage(
     e.preventDefault();
     const factor = e.deltaY > 0 ? 1.1 : 1 / 1.1;
     distance = Math.max(radius * 1.4, Math.min(radius * 12, distance * factor));
-    scheduleRender();
+    scheduleRender(false);
   };
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -685,7 +992,6 @@ export function createSoftware2DStage(
 
   const observer = new ResizeObserver(resize);
   observer.observe(host);
-  // Render immediately without waiting for async ResizeObserver callback
   resize();
 
   return {
@@ -693,11 +999,11 @@ export function createSoftware2DStage(
       theta = initTheta;
       phi = initPhi;
       distance = initDistance;
-      renderNow();
+      renderNow(false);
     },
     setWireframe(on: boolean) {
       wireframe = on;
-      renderNow();
+      renderNow(false);
     },
     dispose() {
       disposed = true;
