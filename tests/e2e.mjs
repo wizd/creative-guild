@@ -237,8 +237,10 @@ try {
     assert.equal((await rpc('create_project', { title_en: 'x', category: 'plush' })).error.code, -32001);
     assert.equal((await fetch(`${BASE}/mcp`)).status, 405);
     assert.equal((await fetch(`${BASE}/mcp`, { method: 'POST', body: '{oops' })).status, 400);
-    const oversized = await fetch(`${BASE}/mcp`, { method: 'POST', body: 'x'.repeat(10 * 1024 * 1024 + 64) });
-    assert.equal(oversized.status, 413);
+    if (!readOnly) {
+      const oversized = await fetch(`${BASE}/mcp`, { method: 'POST', body: 'x'.repeat(10 * 1024 * 1024 + 64) });
+      assert.equal(oversized.status, 413);
+    }
   });
 
   if (!readOnly) {
