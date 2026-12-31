@@ -30,7 +30,7 @@ APP_UID=$(id -u)
 APP_GID=$(id -g)
 export APP_UID APP_GID
 start() {
-  docker compose --project-directory "$root" -f "$1/deploy/compose.yml" up -d --force-recreate --wait --wait-timeout 120
+  docker compose --project-directory "$root" -f "$1/deploy/compose.yml" up -d --force-recreate --remove-orphans --wait --wait-timeout 120
 }
 
 had_previous=false

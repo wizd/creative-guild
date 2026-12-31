@@ -1,7 +1,8 @@
 # Run through deploy/remote.sh, which sets APP_UID and APP_GID and the project directory.
 name: creative-guild
 services:
-  web:
+  # The service name becomes a DNS name on the shared coolify network, so it must not be generic.
+  creative-guild:
     image: creative-guild:latest
     container_name: creative-guild
     pull_policy: never

@@ -1,11 +1,11 @@
-import type { NextConfig } from 'next';
-
+// Plain JavaScript on purpose: with next.config.ts, `next start` would install TypeScript at runtime.
 const dev = process.env.NODE_ENV === 'development';
 
 // Thumbnails and STL files may live on any https host, so img-src and connect-src allow https:.
+// Cloudflare adds its Web Analytics beacon to every page of the vcorp.ai zone.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+  `script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com${dev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' https: data: blob:",
   "connect-src 'self' https:",
@@ -16,7 +16,8 @@ const csp = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-const config: NextConfig = {
+/** @type {import('next').NextConfig} */
+const config = {
   serverExternalPackages: ['better-sqlite3'],
   poweredByHeader: false,
   async headers() {
@@ -33,7 +34,7 @@ const config: NextConfig = {
   },
   // The language lives in the path. A returning visitor's choice (cookie) wins over the browser's language.
   async redirects() {
-    const to = (lang: string) => ({ source: '/', destination: `/${lang}`, permanent: false });
+    const to = (lang) => ({ source: '/', destination: `/${lang}`, permanent: false });
     return [
       { ...to('zh'), has: [{ type: 'cookie', key: 'lang', value: 'zh' }] },
       { ...to('en'), has: [{ type: 'cookie', key: 'lang', value: 'en' }] },
