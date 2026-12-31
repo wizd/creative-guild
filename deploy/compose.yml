@@ -12,9 +12,12 @@ services:
     env_file: .env
     environment:
       SITE_URL: https://guild.vcorp.ai
-      DATABASE_PATH: /app/var/guild.db
+      DATA_DIR: /app/data
+      DATABASE_PATH: /app/data/db/guild.db
+      UPLOAD_DIR: /app/data/uploads
     volumes:
-      - ./var:/app/var
+      - creative_guild_data:/app/data
+      - ./backups:/app/backups
     networks: [coolify]
     mem_limit: 1g
     cap_drop: [ALL]
@@ -34,6 +37,9 @@ services:
       traefik.http.routers.creative-guild.tls.certresolver: letsencrypt
       traefik.http.routers.creative-guild.service: creative-guild
       traefik.http.services.creative-guild.loadbalancer.server.port: "3000"
+volumes:
+  creative_guild_data:
+    name: creative_guild_data
 # The network that Coolify's Traefik already listens on.
 networks:
   coolify:

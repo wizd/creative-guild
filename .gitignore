@@ -4,9 +4,14 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 var/
+backups/
+*.db
+*.db-wal
+*.db-shm
 .env
 .env.*
 !.env.example
+.ingestor-token
 *.log
 .DS_Store
 Thumbs.db

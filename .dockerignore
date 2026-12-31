@@ -2,8 +2,10 @@
 node_modules
 .next
 var
+backups
 .env
 .env.*
+.ingestor-token
 tests
 tools
 docs

@@ -1,115 +1,207 @@
-# `/mcp` 接口
+# `/mcp` 与动态内容 API 文档
 
-`POST https://guild.vcorp.ai/mcp`，`Content-Type: application/json`，协议是 JSON-RPC 2.0。
+主站点提供标准 MCP Streamable HTTP / JSON-RPC 2.0 端点以及配套的 REST 素材上传与动态查询接口。发布或上传的内容直接写入持久卷 `/app/data`，全站即时生效，无需重新构建或重启容器。
 
-| 方法 | 作用 | 需要令牌 |
+- **MCP 端点**：`POST https://guild.vcorp.ai/mcp`（`Content-Type: application/json`，请求体上限 **10 MB**）
+- **大文件上传**：`POST https://guild.vcorp.ai/api/assets`（`multipart/form-data`，上限 **50 MB**）
+- **动态列表 API**：`GET https://guild.vcorp.ai/api/projects`（`Cache-Control: no-store`）
+- **动态详情 API**：`GET https://guild.vcorp.ai/api/projects/<slug>`（`Cache-Control: no-store`）
+- **持久卷素材访问**：`GET https://guild.vcorp.ai/assets/<thumbs|models|files>/<filename>`（含 `ETag` 与 `Access-Control-Allow-Origin: *`）
+
+---
+
+## 凭据与权限模型
+
+所有写操作与素材上传通过请求头鉴权：
+
+```http
+Authorization: Bearer <token>
+```
+
+| 角色 | 凭据来源 | 权限范围 |
 |---|---|---|
-| `list_projects` | 列出、筛选、搜索项目 | 否 |
-| `get_project` | 读取一个项目的全部内容 | 否 |
-| `create_project` | 发布新项目 | 是 |
-| `fork_project` | 从某个阶段 Fork | 是 |
+| `anonymous` | 不带或无效凭据 | 仅公开只读（`list_projects`、`get_project`、`whoami`） |
+| `publisher` | 管理员签发的个人凭据（`cg_live_<64位hex>`） | `whoami`、上传素材、发布/Fork 项目、**仅修改或删除自己名下的项目** |
+| `admin` | 服务器 `.env` 的 `GUILD_API_TOKEN` 或管理员角色凭据 | 全部发布权限 + 管理任意项目 + 签发/列举/吊销凭据 |
 
-令牌放在请求头 `Authorization: Bearer <令牌>`，值在服务器的 `~/apps/creative-guild/.env`。
+> 数据库仅保存凭据 SHA-256 哈希与前 14 位前缀，绝不存储明文。签发后请妥善保管（如设置权限 `chmod 600`）。
 
-## 两种调用方式
+---
 
-**直接调用**：`method` 就写上表的方法名。
+## 两种 MCP 调用方式
 
-**作为 MCP 服务器**：同一地址实现了 `initialize`、`tools/list`、`tools/call` 和 `ping`（Streamable HTTP，无状态，只返回 JSON，不提供 SSE）。以 Claude Code 为例：
+1. **直接 JSON-RPC 2.0**：`method` 填写下方方法名。
+2. **标准 MCP Streamable HTTP**：同一路径支持 `initialize`、`tools/list`、`tools/call`、`ping`（无状态 JSON 响应）。
+
+### Claude Code 接入
 
 ```bash
 claude mcp add --transport http creative-guild https://guild.vcorp.ai/mcp \
-  --header "Authorization: Bearer $GUILD_API_TOKEN"
+  --header "Authorization: Bearer $GUILD_TOKEN"
 ```
 
-只读使用时去掉 `--header`。
-
-## list_projects
-
-| 参数 | 类型 | 说明 |
-|---|---|---|
-| `category` | 字符串 | `3d-print` `plush` `papercraft` `electronics` `mechanical` `hybrid` `online-service` |
-| `query` | 字符串 | 在中英文标题和描述里查找 |
-| `limit` | 1–100 | 默认 24 |
-| `offset` | ≥ 0 | 默认 0 |
-
-```bash
-curl -s https://guild.vcorp.ai/mcp -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"list_projects","params":{"category":"electronics","limit":5}}'
-```
-
-返回 `{ projects, total, limit, offset }`。列表里的项目是摘要：`phases` 只有 `key` 和 `status`，物料只给数量 `bom_items`。
-
-## get_project
-
-`project`：项目的 `id` 或 `slug`。返回 `{ project, forks }`。
+### Cursor / MCP JSON 配置
 
 ```json
-{"jsonrpc":"2.0","id":2,"method":"get_project","params":{"project":"round-bear-plush"}}
+{
+  "mcpServers": {
+    "creative-guild": {
+      "url": "https://guild.vcorp.ai/mcp",
+      "headers": {
+        "Authorization": "Bearer cg_live_YOUR_TOKEN"
+      }
+    }
+  }
+}
 ```
 
-## create_project
+### MCP SDK（Node.js）示例
 
-必填：`category`，以及 `title_zh` 和 `title_en` 中的至少一个。
+```ts
+const res = await fetch('https://guild.vcorp.ai/mcp', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${process.env.GUILD_TOKEN}`,
+  },
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'whoami', arguments: {} },
+  }),
+});
+```
 
-| 参数 | 默认 | 说明 |
+---
+
+## 方法清单（共 12 个）
+
+| 方法 | 权限 | 说明 |
 |---|---|---|
-| `slug` | 由 `title_en` 生成 | 被占用时自动加 `-2`、`-3` |
-| `description_zh` `description_en` | 空 | 最多 5000 字 |
-| `phases` | 四个空阶段 | 只需给有内容的阶段 |
-| `bom` | `[]` | 单价单位是人民币 |
-| `cost_estimate` | 物料合计 | 人民币 |
-| `difficulty` | 3 | 1–5 |
-| `github_url` | 无 | 以 `https://github.com/` 开头 |
-| `thumbnail` | 无 | https 链接或站内路径 |
+| `list_projects` | 公开 | 列出、筛选、搜索与排序项目（`newest` / `difficulty` / `cost`） |
+| `get_project` | 公开 | 读取单个项目完整详情与衍生版本 |
+| `whoami` | 公开 | 校验当前凭据，返回 `{ authenticated, role, author_name, credential_id, label, permissions }` |
+| `create_project` | `publisher` / `admin` | 发布新项目（自动绑定 `credential_id` 与默认 `author_name`，支持 `license`） |
+| `update_project` | `publisher` / `admin` | 按 `project`（id 或 slug）局部更新（校验归属或 admin） |
+| `upsert_project` | `publisher` / `admin` | 按 `slug` 幂等创建或更新，重复同步不产生 `-2` 重复项（校验归属或 admin） |
+| `delete_project` | `publisher` / `admin` | 按 `project`（id 或 slug）删除项目（校验归属或 admin） |
+| `fork_project` | `publisher` / `admin` | 从指定阶段 Fork 为新项目 |
+| `upload_asset` | `publisher` / `admin` | Base64 上传素材（解码后 ≤6 MB，写入持久卷返回 `/assets/...`） |
+| `issue_credential` | 仅 `admin` | 签发新凭据，仅此次返回明文 `token` 与 `credential` 元信息 |
+| `list_credentials` | 仅 `admin` | 列举已签发凭据前缀、作者、最后使用时间与吊销状态（绝不返回哈希或明文） |
+| `revoke_credential` | 仅 `admin` | 按 `id` 或 `token_prefix` 吊销凭据 |
+
+---
+
+## 推荐创客发布闭环（curl 示例）
+
+### 1. 自检凭据（`whoami`）
 
 ```bash
 curl -s https://guild.vcorp.ai/mcp \
-  -H 'Content-Type: application/json' -H "Authorization: Bearer $GUILD_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $GUILD_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"whoami","params":{}}'
+```
+
+### 2. 上传缩略图、3D 模型（STL / GLB / GLTF）或附件
+
+- **小文件（≤6 MB）走 MCP `upload_asset`**：
+
+```bash
+B64=$(base64 -w0 cover.jpg)
+curl -s https://guild.vcorp.ai/mcp \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $GUILD_TOKEN" \
+  -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"upload_asset\",\"params\":{\"kind\":\"thumb\",\"filename\":\"cover.jpg\",\"content_base64\":\"$B64\"}}"
+```
+
+- **大文件（最大 50 MB）走 `POST /api/assets`（multipart/form-data）**：
+
+```bash
+curl -s https://guild.vcorp.ai/api/assets \
+  -H "Authorization: Bearer $GUILD_TOKEN" \
+  -F kind=model \
+  -F file=@enclosure.glb
+```
+
+两者均返回：
+
+```json
+{
+  "url": "/assets/models/<sha256前12位>-enclosure.glb",
+  "filename": "<sha256前12位>-enclosure.glb",
+  "size_bytes": 123456,
+  "sha256": "...",
+  "mime": "model/gltf-binary"
+}
+```
+
+允许的扩展名（均校验文件魔数）：
+- `kind=thumb`: `jpg`, `jpeg`, `png`, `webp`
+- `kind=model`: `stl`, `glb`, `gltf`, `3mf`, `step`
+- `kind=file`: 以上全部 + `pdf`, `zip`, `dxf`, `csv`, `md`
+
+### 3. 幂等发布或更新项目（`upsert_project`）
+
+```bash
+curl -s https://guild.vcorp.ai/mcp \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $GUILD_TOKEN" \
   -d '{
-  "jsonrpc": "2.0", "id": 3, "method": "create_project",
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "upsert_project",
   "params": {
-    "title_zh": "桌面理线夹", "title_en": "Desk cable clip",
-    "category": "3d-print", "difficulty": 1,
+    "slug": "desk-cable-clip",
+    "title_zh": "桌面理线夹",
+    "title_en": "Desk Cable Clip",
+    "description_zh": "5mm 夹口 3D 打印桌面理线夹。",
+    "description_en": "3D-printed 5mm desk cable clip.",
+    "category": "3d-print",
+    "difficulty": 1,
+    "license": "MIT",
+    "thumbnail": "/assets/thumbs/<hash>-cover.jpg",
     "bom": [{"name_zh": "PLA 耗材", "name_en": "PLA filament", "qty": 0.01, "unit": "kg", "unit_price": 70}],
     "phases": [{
-      "key": "design", "status": "done", "summary_zh": "夹口 5 mm。", "summary_en": "5 mm opening.",
-      "model_url": "https://example.com/clip.stl",
-      "files": [{"name": "clip.stl", "url": "https://example.com/clip.stl"}],
-      "assembly": [{"title_zh": "贴胶", "title_en": "Add tape", "body_zh": "底部贴双面胶。", "body_en": "Put double-sided tape on the base."}]
+      "key": "design",
+      "status": "done",
+      "summary_zh": "夹口 5 mm。",
+      "summary_en": "5 mm opening.",
+      "model_url": "/assets/models/<hash>-enclosure.glb",
+      "files": [{"name": "enclosure.glb", "url": "/assets/models/<hash>-enclosure.glb"}],
+      "assembly": [{"title_zh": "贴胶", "title_en": "Add tape", "body_zh": "底部贴双面胶。", "body_en": "Attach double-sided tape."}]
     }]
   }
 }'
 ```
 
-返回 `{ project }`，其中 `project.url` 是页面地址。外站 STL 要允许跨域（CORS）才能在网页里预览。
+返回 `{ project, created }`；重复用同一个 `slug` 调用会原地更新而非生成 `-2`。
 
-## fork_project
+---
 
-| 参数 | 说明 |
-|---|---|
-| `project` | 原项目的 `id` 或 `slug` |
-| `phase` | `design` `prototype` `manufacturing` `product`。这一阶段及之前的内容会复制，之后留空 |
-| `title_zh` `title_en` `description_zh` `description_en` `github_url` | 可选，覆盖原项目的值 |
+## 动态 REST 查询 API
 
-```json
-{"jsonrpc":"2.0","id":4,"method":"fork_project","params":{"project":"low-poly-paper-lamp","phase":"prototype","title_zh":"月球纸灯"}}
-```
+- `GET /api/projects?category=electronics&q=esp32&sort=cost&limit=24&offset=0`
+  - 返回 `{ projects, total, counts, limit, offset }`，响应头 `Cache-Control: no-store`。
+  - `sort` 可选：`newest`（默认）、`difficulty`、`cost`。
+- `GET /api/projects/<slug>`
+  - 返回 `{ project, forks }`，响应头 `Cache-Control: no-store`。
 
-返回 `{ project }`，其中 `forked_from` 是原项目 `id`，`forked_phase` 是起点阶段。
+---
 
-## 错误
+## JSON-RPC 错误码
 
 | code | 含义 | HTTP |
 |---|---|---|
-| -32700 | 不是合法 JSON | 400 |
-| -32600 | 不是合法的 JSON-RPC 请求，或批量超过 20 条 | 200 |
-| -32600 | 请求体超过 512 KB | 413 |
-| -32601 | 没有这个方法 | 200 |
-| -32602 | 参数不合格，`error.data` 列出每个字段的问题 | 200 |
-| -32603 | 服务器内部错误 | 200 |
-| -32001 | 缺少令牌或令牌不对 | 200 |
-| -32004 | 没有这个项目 | 200 |
-
-未知参数会被拒绝，不会被忽略。支持批量请求；没有 `id` 的通知返回 HTTP 202，且不会执行任何操作。
-通过 `tools/call` 调用时，业务错误放在结果里（`isError: true`），内容相同。
+| `-32700` | 不是合法 JSON | 400 |
+| `-32600` | 请求格式错误，或批量超过 20 条 | 200 |
+| `-32600` | 请求体超过 10 MB | 413 |
+| `-32601` | 方法不存在 | 200 |
+| `-32602` | 参数校验失败（`error.data` 含字段错误明细） | 200 |
+| `-32603` | 服务器内部错误 | 200 |
+| `-32001` | 缺少或无效的 Bearer 凭据 | 200 |
+| `-32003` | 已认证但无权操作（非项目归属者或非管理员） | 200 |
+| `-32004` | 项目或凭据不存在 | 200 |
+| `-32013` | `upload_asset` 解码体积超过 6 MB（请改用 `POST /api/assets`） | 200 |
