@@ -1,4 +1,5 @@
-FROM node:22-bookworm-slim AS build
+# The full image has the compiler that better-sqlite3 needs when no prebuilt binary is available.
+FROM node:22-bookworm AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
