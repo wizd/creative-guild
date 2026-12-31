@@ -53,13 +53,60 @@ async function rpc(method, params, token) {
   return response.json();
 }
 
+/** Builds a valid binary GLB containing one triangle mesh so GLTFLoader renders a real 3D scene. */
+function buildMinimalGlb() {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0.5, 1, 0.5]);
+  const binRaw = Buffer.from(positions.buffer);
+  const binPad = (4 - (binRaw.length % 4)) % 4;
+  const binChunk = Buffer.concat([binRaw, Buffer.alloc(binPad)]);
+
+  const gltf = {
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    buffers: [{ byteLength: binRaw.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: binRaw.length, target: 34962 }],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: 'VEC3',
+        min: [0, 0, 0],
+        max: [1, 1, 0.5],
+      },
+    ],
+  };
+  const jsonRaw = Buffer.from(JSON.stringify(gltf), 'utf8');
+  const jsonPad = (4 - (jsonRaw.length % 4)) % 4;
+  const jsonChunk = Buffer.concat([jsonRaw, Buffer.alloc(jsonPad, 0x20)]);
+
+  const totalLength = 12 + 8 + jsonChunk.length + 8 + binChunk.length;
+  const header = Buffer.alloc(12);
+  header.write('glTF', 0, 'ascii');
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(totalLength, 8);
+
+  const jsonHeader = Buffer.alloc(8);
+  jsonHeader.writeUInt32LE(jsonChunk.length, 0);
+  jsonHeader.writeUInt32LE(0x4e4f534a, 4); // JSON
+
+  const binHeader = Buffer.alloc(8);
+  binHeader.writeUInt32LE(binChunk.length, 0);
+  binHeader.writeUInt32LE(0x004e4942, 4); // BIN
+
+  return Buffer.concat([header, jsonHeader, jsonChunk, binHeader, binChunk]);
+}
+
 const step = async (name, run) => {
   await run();
   console.log(`ok - ${name}`);
 };
 
 const cards = (page) => page.locator('main article');
-const viewerReady = (page) => page.getByText(/ × .+ mm/).waitFor({ timeout: 60000 });
+const viewerReady = (page) => page.getByText(/ × .+ (mm|m)/).waitFor({ timeout: 60000 });
 
 try {
   const page = await open();
@@ -80,9 +127,11 @@ try {
     await shot(page, '01-home-zh-light');
   });
 
-  await step('category filter and search combine', async () => {
+  await step('dynamic category filter, sort, and live search combine via /api/projects', async () => {
     await page.getByRole('navigation', { name: '按分类筛选' }).getByRole('link', { name: /电子/ }).click();
     await page.waitForURL(/category=electronics/);
+    await page.getByLabel('排序方式').selectOption('cost');
+    await page.waitForURL(/sort=cost/);
     await page.getByRole('searchbox').fill('温湿度');
     await page.keyboard.press('Enter');
     await page.waitForURL(/q=/);
@@ -94,7 +143,30 @@ try {
     await shot(page, '08-empty-search');
   });
 
-  await step('project page shows model, phases, parts and guide', async () => {
+  await step('REST /api/projects and /api/projects/[slug] return no-store dynamic data', async () => {
+    const res = await fetch(`${BASE}/api/projects?sort=cost&limit=5`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('cache-control') || '', /no-store/);
+    const data = await res.json();
+    assert.ok(Array.isArray(data.projects) && data.projects.length > 0);
+    assert.ok(data.counts && typeof data.total === 'number');
+
+    const slug = data.projects[0].slug;
+    const detail = await fetch(`${BASE}/api/projects/${slug}`);
+    assert.equal(detail.status, 200);
+    assert.match(detail.headers.get('cache-control') || '', /no-store/);
+    const detailJson = await detail.json();
+    assert.equal(detailJson.project.slug, slug);
+    assert.ok(Array.isArray(detailJson.forks));
+
+    // Path traversal on /assets is blocked
+    const bad1 = await fetch(`${BASE}/assets/thumbs/..%2F..%2Fpackage.json`);
+    assert.notEqual(bad1.status, 200);
+    const bad2 = await fetch(`${BASE}/assets/db/guild.db`);
+    assert.notEqual(bad2.status, 200);
+  });
+
+  await step('project page shows STL model, phases, parts and guide', async () => {
     await page.goto(`${BASE}/zh/projects/esp32-desk-climate-monitor`);
     await viewerReady(page);
     await page.getByText('88 × 58 × 28.4 mm').waitFor();
@@ -158,13 +230,14 @@ try {
     await phone.context().close();
   });
 
-  await step('MCP reads work and writes need the token', async () => {
+  await step('MCP reads and whoami work, writes need token, and >10 MB triggers 413', async () => {
     assert.ok((await rpc('list_projects', {})).result.total >= 8);
     assert.equal((await rpc('get_project', { project: 'round-bear-plush' })).result.project.category, 'plush');
+    assert.equal((await rpc('whoami', {})).result.authenticated, false);
     assert.equal((await rpc('create_project', { title_en: 'x', category: 'plush' })).error.code, -32001);
     assert.equal((await fetch(`${BASE}/mcp`)).status, 405);
     assert.equal((await fetch(`${BASE}/mcp`, { method: 'POST', body: '{oops' })).status, 400);
-    const oversized = await fetch(`${BASE}/mcp`, { method: 'POST', body: 'x'.repeat(600 * 1024) });
+    const oversized = await fetch(`${BASE}/mcp`, { method: 'POST', body: 'x'.repeat(10 * 1024 * 1024 + 64) });
     assert.equal(oversized.status, 413);
   });
 
@@ -188,6 +261,84 @@ try {
       await page.getByRole('link', { name: '低多边形纸灯罩' }).waitFor();
       assert.equal(await page.getByText('这个阶段还没有内容。').count(), 2);
       assert.equal(await page.getByRole('link', { name: '在 GitHub 查看' }).getAttribute('href'), 'https://github.com/example/moon-lamp');
+    });
+
+    await step('publisher credential, /agents whoami UI, multipart + MCP asset upload, GLB preview, and dynamic refresh', async () => {
+      // Issue publisher token via admin
+      const issued = (
+        await rpc(
+          'issue_credential',
+          { label: 'e2e-maker', author_name: 'E2E Maker Studio', role: 'publisher' },
+          'e2e-token',
+        )
+      ).result;
+      assert.ok(issued.token.startsWith('cg_live_'));
+
+      // Verify on /zh/agents WhoamiTester UI
+      await page.goto(`${BASE}/zh/agents`);
+      await page.getByLabel('测试我的凭据（whoami）').fill(issued.token);
+      await page.getByRole('button', { name: '验证凭据' }).click();
+      await page.getByText('E2E Maker Studio', { exact: true }).waitFor();
+      await shot(page, '11-agents-whoami');
+
+      // Upload thumbnail via MCP upload_asset
+      const pngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZcAAAAASUVORK5CYII=';
+      const thumbRes = (
+        await rpc('upload_asset', { kind: 'thumb', filename: 'e2e-cover.png', content_base64: pngBase64 }, issued.token)
+      ).result;
+      assert.match(thumbRes.url, /^\/assets\/thumbs\//);
+      const thumbFetch = await fetch(`${BASE}${thumbRes.url}`);
+      assert.equal(thumbFetch.status, 200);
+      assert.equal(thumbFetch.headers.get('access-control-allow-origin'), '*');
+
+      // Upload GLB model via POST /api/assets multipart (unauthenticated -> 401, authenticated -> 201)
+      const glbBuf = buildMinimalGlb();
+      const unauthForm = new FormData();
+      unauthForm.set('kind', 'model');
+      unauthForm.set('file', new Blob([glbBuf], { type: 'model/gltf-binary' }), 'prism.glb');
+      assert.equal((await fetch(`${BASE}/api/assets`, { method: 'POST', body: unauthForm })).status, 401);
+
+      const authForm = new FormData();
+      authForm.set('kind', 'model');
+      authForm.set('file', new Blob([glbBuf], { type: 'model/gltf-binary' }), 'prism.glb');
+      const uploadRes = await fetch(`${BASE}/api/assets`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${issued.token}` },
+        body: authForm,
+      });
+      assert.equal(uploadRes.status, 201);
+      const modelAsset = await uploadRes.json();
+      assert.match(modelAsset.url, /^\/assets\/models\/.*\.glb$/);
+
+      // Open /zh BEFORE publishing, then upsert_project and click Refresh (no full page reload)
+      await page.goto(`${BASE}/zh`);
+      const upsert = (
+        await rpc(
+          'upsert_project',
+          {
+            slug: 'e2e-glb-prism',
+            title_zh: '动态 GLB 三棱锥',
+            title_en: 'Dynamic GLB Prism',
+            description_zh: '通过 MCP 动态发布并附带 GLB 预览。',
+            category: 'papercraft',
+            license: 'CC-BY-4.0',
+            thumbnail: thumbRes.url,
+            phases: [{ key: 'design', status: 'done', summary_zh: 'GLB 模型已上传', model_url: modelAsset.url }],
+          },
+          issued.token,
+        )
+      ).result;
+      assert.equal(upsert.created, true);
+      await page.getByRole('button', { name: '刷新' }).click();
+      await page.getByRole('link', { name: '动态 GLB 三棱锥' }).waitFor();
+
+      // Open detail page and confirm GLB 3D preview renders + author + license show
+      await page.goto(`${BASE}/zh/projects/e2e-glb-prism`);
+      await viewerReady(page);
+      await page.getByText('E2E Maker Studio').waitFor();
+      await page.getByText(/CC-BY-4\.0/).waitFor();
+      await shot(page, '12-project-glb-preview');
     });
 
     await step('an agent creates a project that visitors can see, with markup shown as text', async () => {
