@@ -112,6 +112,12 @@ export function ProjectBrowser({
       setError(null);
 
       const trimmed = next.query.trim().slice(0, 200);
+      stateRef.current = { category: next.category, query: trimmed, sort: next.sort, offset: next.offset };
+      setCategory(next.category);
+      setQuery(trimmed);
+      setSort(next.sort);
+      setOffset(next.offset);
+
       const apiParams = new URLSearchParams();
       if (next.category) apiParams.set('category', next.category);
       if (trimmed) apiParams.set('q', trimmed);
@@ -133,9 +139,6 @@ export function ProjectBrowser({
         const data = (await res.json()) as ApiResponse;
         setCounts(data.counts);
         setTotal(data.total);
-        setCategory(next.category);
-        setQuery(trimmed);
-        setSort(next.sort);
         setOffset(data.offset);
         setProjects((prev) => {
           if (!append) return data.projects;
@@ -191,11 +194,13 @@ export function ProjectBrowser({
   const hasMore = shownEnd < total;
 
   const selectCategory = (target?: Category) => {
-    void fetchProjects({ category: target, query, sort, offset: 0 }, { updateHistory: 'push' });
+    const cur = stateRef.current;
+    void fetchProjects({ category: target, query: cur.query, sort: cur.sort, offset: 0 }, { updateHistory: 'push' });
   };
 
   const selectSort = (nextSort: SortOption) => {
-    void fetchProjects({ category, query, sort: nextSort, offset: 0 }, { updateHistory: 'replace' });
+    const cur = stateRef.current;
+    void fetchProjects({ category: cur.category, query: cur.query, sort: nextSort, offset: 0 }, { updateHistory: 'replace' });
   };
 
   const clearAll = () => {
@@ -204,12 +209,14 @@ export function ProjectBrowser({
   };
 
   const refresh = () => {
-    void fetchProjects({ category, query, sort, offset: 0 }, { updateHistory: false });
+    const cur = stateRef.current;
+    void fetchProjects({ category: cur.category, query: cur.query, sort: cur.sort, offset: 0 }, { updateHistory: false });
   };
 
   const loadMore = () => {
     if (loadingMore || !hasMore) return;
-    void fetchProjects({ category, query, sort, offset: shownEnd }, { append: true, updateHistory: false });
+    const cur = stateRef.current;
+    void fetchProjects({ category: cur.category, query: cur.query, sort: cur.sort, offset: shownEnd }, { append: true, updateHistory: false });
   };
 
   const chip = (label: string, count: number, target?: Category) => (
