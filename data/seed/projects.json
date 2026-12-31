@@ -1,0 +1,768 @@
+[
+  {
+    "slug": "one-piece-phone-stand",
+    "title_zh": "单件手机支架",
+    "title_en": "One-piece phone stand",
+    "description_zh": "【示例项目】一个零件、不用支撑、不用胶水的手机支架。侧躺着打印，层纹顺着受力方向，靠背不容易折断。",
+    "description_en": "[Sample project] A phone stand printed as one part, with no supports and no glue. It prints on its side, so the layers run along the load and the backrest resists snapping.",
+    "category": "3d-print",
+    "difficulty": 1,
+    "cost_estimate": 6,
+    "thumbnail": "/thumbs/phone-stand.jpg",
+    "created_at": "2026-12-20T08:00:00.000Z",
+    "bom": [
+      {
+        "name_zh": "PLA 耗材",
+        "name_en": "PLA filament",
+        "qty": 0.06,
+        "unit": "kg",
+        "unit_price": 70
+      },
+      {
+        "name_zh": "防滑硅胶脚垫",
+        "name_en": "Silicone foot pads",
+        "qty": 4,
+        "unit": "pcs",
+        "unit_price": 0.2
+      }
+    ],
+    "phases": [
+      {
+        "key": "design",
+        "status": "done",
+        "summary_zh": "只用一条侧面轮廓拉伸 70 mm。靠背约 66°，前挡高 12 mm，横放竖放都能卡住。",
+        "summary_en": "A single side profile extruded to 70 mm. The backrest sits at about 66° and the front lip rises 12 mm, enough to hold a phone either way up."
+      },
+      {
+        "key": "prototype",
+        "status": "done",
+        "summary_zh": "先打一段 10 mm 宽的切片，用自己的手机试角度和前挡间距，满意后再打整件。",
+        "summary_en": "Print a 10 mm wide slice first and test the angle and lip spacing with your own phone before printing the full part."
+      },
+      {
+        "key": "manufacturing",
+        "status": "done",
+        "summary_zh": "侧面朝下放在热床上，0.2 mm 层高、3 圈外墙、15% 填充。不需要支撑。",
+        "summary_en": "Lay it on its side: 0.2 mm layers, 3 walls, 15% infill. No supports needed.",
+        "model_url": "/models/phone-stand.stl",
+        "files": [
+          {
+            "name": "phone-stand.stl",
+            "url": "/models/phone-stand.stl"
+          }
+        ],
+        "assembly": [
+          {
+            "title_zh": "打印零件",
+            "title_en": "Print the part",
+            "body_zh": "保持模型侧躺的方向。首层贴合好再离开。",
+            "body_en": "Keep the part on its side. Stay until the first layer has stuck."
+          },
+          {
+            "title_zh": "修边",
+            "title_en": "Clean the edges",
+            "body_zh": "用美工刀刮掉首层的象脚，手机接触面用 240 目砂纸过一遍。",
+            "body_en": "Trim the elephant foot with a hobby knife and go over the contact faces with 240-grit sandpaper."
+          },
+          {
+            "title_zh": "贴脚垫",
+            "title_en": "Add the feet",
+            "body_zh": "四个角各贴一片硅胶脚垫，放平后按压十秒。",
+            "body_en": "Stick one silicone pad on each corner and press for ten seconds."
+          }
+        ]
+      },
+      {
+        "key": "product",
+        "status": "done",
+        "summary_zh": "放上手机轻推屏幕，底座不翘起就算完成。",
+        "summary_en": "Set a phone on it and tap the screen. If the base stays flat, it is done."
+      }
+    ]
+  },
+  {
+    "slug": "round-bear-plush",
+    "title_zh": "圆滚滚小熊",
+    "title_en": "Round bear plush",
+    "description_zh": "【示例项目】成品约 11 cm 的坐姿小熊，全身由球形裁片拼成，适合练习弧线对缝和藏针收口。",
+    "description_en": "[Sample project] A sitting bear about 11 cm tall, built entirely from ball-shaped panels. Good practice for curved seams and ladder-stitch closing.",
+    "category": "plush",
+    "difficulty": 3,
+    "cost_estimate": 28,
+    "thumbnail": "/thumbs/round-bear.jpg",
+    "created_at": "2026-12-21T08:00:00.000Z",
+    "bom": [
+      {
+        "name_zh": "水晶超柔短毛绒（粉）",
+        "name_en": "Minky fabric, pink",
+        "qty": 0.25,
+        "unit": "m",
+        "unit_price": 38
+      },
+      {
+        "name_zh": "水晶超柔短毛绒（米白）",
+        "name_en": "Minky fabric, cream",
+        "qty": 0.1,
+        "unit": "m",
+        "unit_price": 38
+      },
+      {
+        "name_zh": "PP 棉",
+        "name_en": "Polyester fibrefill",
+        "qty": 0.08,
+        "unit": "kg",
+        "unit_price": 30
+      },
+      {
+        "name_zh": "6 mm 安全眼",
+        "name_en": "6 mm safety eyes",
+        "qty": 2,
+        "unit": "pcs",
+        "unit_price": 0.4
+      },
+      {
+        "name_zh": "涤纶缝纫线",
+        "name_en": "Polyester thread",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 5
+      }
+    ],
+    "phases": [
+      {
+        "key": "design",
+        "status": "done",
+        "summary_zh": "先用球体堆出比例：头占身高近一半，四肢短而圆。下面的模型只是造型参考，不是纸样。",
+        "summary_en": "Block out the proportions with spheres: the head is close to half the height and the limbs are short and round. The model below is a shape reference, not a sewing pattern.",
+        "model_url": "/models/round-bear.stl",
+        "files": [
+          {
+            "name": "round-bear.stl",
+            "url": "/models/round-bear.stl"
+          }
+        ]
+      },
+      {
+        "key": "prototype",
+        "status": "done",
+        "summary_zh": "用零碎布料试缝一次，检查头身接缝的周长是否对得上，充棉后再调整裁片。",
+        "summary_en": "Sew one test in scrap fabric. Check that the head and body seams match in length, then adjust the panels after stuffing."
+      },
+      {
+        "key": "manufacturing",
+        "status": "in_progress",
+        "summary_zh": "正式裁布，统一毛向朝下，四周留 5 mm 缝份。",
+        "summary_en": "Cut the final fabric with the pile running down and a 5 mm seam allowance all round.",
+        "assembly": [
+          {
+            "title_zh": "缝合头部",
+            "title_en": "Sew the head",
+            "body_zh": "先缝耳朵再夹进头部侧缝，在充棉前装好安全眼。",
+            "body_en": "Sew the ears first and catch them in the side seams. Fit the safety eyes before stuffing."
+          },
+          {
+            "title_zh": "缝合身体和四肢",
+            "title_en": "Sew the body and limbs",
+            "body_zh": "弯位每隔 5 mm 剪一个牙口，翻面后弧线才平顺。",
+            "body_en": "Clip the curves every 5 mm so they turn out smoothly."
+          },
+          {
+            "title_zh": "充棉",
+            "title_en": "Stuff",
+            "body_zh": "小块多次填，从四肢末端开始，头部要比身体更紧实。",
+            "body_en": "Use small tufts, starting at the ends of the limbs. The head should be firmer than the body."
+          },
+          {
+            "title_zh": "连接与收口",
+            "title_en": "Join and close",
+            "body_zh": "头身用双线绕缝两圈，返口用藏针缝合拢。",
+            "body_en": "Attach the head with two rounds of doubled thread and close the opening with ladder stitch."
+          }
+        ]
+      },
+      {
+        "key": "product",
+        "status": "planned",
+        "summary_zh": "给三岁以下孩子时，把安全眼换成刺绣眼睛。",
+        "summary_en": "For children under three, replace the safety eyes with embroidered ones."
+      }
+    ]
+  },
+  {
+    "slug": "low-poly-paper-lamp",
+    "title_zh": "低多边形纸灯罩",
+    "title_en": "Low-poly paper lampshade",
+    "description_zh": "【示例项目】三角面围成的球形纸灯罩，底部开口放 LED 灯。每条折线都会在灯光下显出不同明暗。",
+    "description_en": "[Sample project] A ball-shaped lampshade made of triangular facets, open at the bottom for an LED light. Each fold catches the light differently.",
+    "category": "papercraft",
+    "difficulty": 2,
+    "cost_estimate": 22,
+    "thumbnail": "/thumbs/crystal-lamp.jpg",
+    "created_at": "2026-12-22T08:00:00.000Z",
+    "bom": [
+      {
+        "name_zh": "200 g 白卡纸 A4",
+        "name_en": "200 gsm white card, A4",
+        "qty": 5,
+        "unit": "sheets",
+        "unit_price": 0.8
+      },
+      {
+        "name_zh": "白乳胶",
+        "name_en": "PVA glue",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 6
+      },
+      {
+        "name_zh": "电池款 LED 灯",
+        "name_en": "Battery LED light",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 12
+      }
+    ],
+    "phases": [
+      {
+        "key": "design",
+        "status": "done",
+        "summary_zh": "从细分一次的二十面体出发，去掉底部的面留出灯口，再沿高度拉长 15%。",
+        "summary_en": "Start from an icosahedron subdivided once, remove the bottom faces for the light, then stretch it 15% in height.",
+        "model_url": "/models/crystal-lamp.stl",
+        "files": [
+          {
+            "name": "crystal-lamp.stl",
+            "url": "/models/crystal-lamp.stl"
+          }
+        ]
+      },
+      {
+        "key": "prototype",
+        "status": "done",
+        "summary_zh": "用普通打印纸缩小一半做一遍，确认粘接顺序，最后一片要够得着手。",
+        "summary_en": "Build it once at half size in printer paper to settle the gluing order. You need to be able to reach the last facet."
+      },
+      {
+        "key": "manufacturing",
+        "status": "done",
+        "summary_zh": "卡纸先压折痕再剪，折线会更干净。",
+        "summary_en": "Score the card before cutting. The folds come out cleaner.",
+        "assembly": [
+          {
+            "title_zh": "压痕与裁剪",
+            "title_en": "Score and cut",
+            "body_zh": "用没水的圆珠笔沿折线压痕，再剪外轮廓和舌片。",
+            "body_en": "Run a dry ballpoint along the fold lines, then cut the outline and tabs."
+          },
+          {
+            "title_zh": "分组粘成花瓣",
+            "title_en": "Glue into petals",
+            "body_zh": "每五个三角形先围成一个小锥，等胶干透。",
+            "body_en": "Join five triangles at a time into a shallow cone and let the glue dry."
+          },
+          {
+            "title_zh": "合拢球体",
+            "title_en": "Close the ball",
+            "body_zh": "从顶部往下拼，手从底部开口伸进去压住舌片。",
+            "body_en": "Work from the top down, reaching in through the open bottom to press the tabs."
+          },
+          {
+            "title_zh": "放入灯具",
+            "title_en": "Add the light",
+            "body_zh": "只用不发热的 LED。不要放蜡烛或白炽灯。",
+            "body_en": "Use a cool-running LED only. Never a candle or an incandescent bulb."
+          }
+        ]
+      },
+      {
+        "key": "product",
+        "status": "done",
+        "summary_zh": "放在离墙 20 cm 的位置，墙上会出现多边形的光斑。",
+        "summary_en": "Place it 20 cm from a wall and the facets show up as patches of light."
+      }
+    ]
+  },
+  {
+    "slug": "esp32-desk-climate-monitor",
+    "title_zh": "ESP32 桌面温湿度计",
+    "title_en": "ESP32 desk climate monitor",
+    "description_zh": "【示例项目】放在桌上的温湿度计，屏幕常亮显示读数，也可以通过 Wi-Fi 上报到自己的服务。",
+    "description_en": "[Sample project] A temperature and humidity monitor for your desk. The screen always shows the reading, and it can report to your own service over Wi-Fi.",
+    "category": "electronics",
+    "difficulty": 3,
+    "cost_estimate": 75,
+    "thumbnail": "/thumbs/climate-monitor.jpg",
+    "created_at": "2026-12-23T08:00:00.000Z",
+    "bom": [
+      {
+        "name_zh": "ESP32-S3 开发板",
+        "name_en": "ESP32-S3 dev board",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 32
+      },
+      {
+        "name_zh": "SHT31 温湿度模块",
+        "name_en": "SHT31 temperature and humidity module",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 14
+      },
+      {
+        "name_zh": "1.3 寸 OLED 屏 (I²C)",
+        "name_en": "1.3 in OLED display (I²C)",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 15
+      },
+      {
+        "name_zh": "杜邦线",
+        "name_en": "Jumper wires",
+        "qty": 8,
+        "unit": "pcs",
+        "unit_price": 0.15
+      },
+      {
+        "name_zh": "M2.5×6 自攻螺丝",
+        "name_en": "M2.5×6 self-tapping screws",
+        "qty": 4,
+        "unit": "pcs",
+        "unit_price": 0.1
+      },
+      {
+        "name_zh": "PETG 耗材",
+        "name_en": "PETG filament",
+        "qty": 0.05,
+        "unit": "kg",
+        "unit_price": 75
+      }
+    ],
+    "phases": [
+      {
+        "key": "design",
+        "status": "done",
+        "summary_zh": "传感器和屏幕共用一条 I²C 总线（SHT31 地址 0x44，OLED 地址 0x3C），只占两个 GPIO。",
+        "summary_en": "The sensor and display share one I²C bus (SHT31 at 0x44, OLED at 0x3C), so they use only two GPIOs."
+      },
+      {
+        "key": "prototype",
+        "status": "done",
+        "summary_zh": "先在面包板上跑通读数和显示。传感器离主板至少 3 cm，否则会被芯片发热带高。",
+        "summary_en": "Get readings and display working on a breadboard. Keep the sensor at least 3 cm from the board, or heat from the chip will skew it."
+      },
+      {
+        "key": "manufacturing",
+        "status": "done",
+        "summary_zh": "外壳 88 × 58 mm，正面开屏幕窗和四道通风缝，面板朝下打印。",
+        "summary_en": "The case is 88 × 58 mm with a screen window and four vents. Print it face down.",
+        "model_url": "/models/climate-monitor.stl",
+        "files": [
+          {
+            "name": "climate-monitor.stl",
+            "url": "/models/climate-monitor.stl"
+          }
+        ],
+        "assembly": [
+          {
+            "title_zh": "烧录并测试",
+            "title_en": "Flash and test",
+            "body_zh": "装进外壳之前先烧录固件，确认屏幕有读数。",
+            "body_en": "Flash the firmware and check for a reading before anything goes in the case."
+          },
+          {
+            "title_zh": "固定屏幕",
+            "title_en": "Mount the screen",
+            "body_zh": "屏幕从里侧对准窗口，用少量热熔胶点住四角。",
+            "body_en": "Line the screen up with the window from inside and tack the corners with a little hot glue."
+          },
+          {
+            "title_zh": "安放传感器",
+            "title_en": "Place the sensor",
+            "body_zh": "传感器贴着通风缝，与主板之间隔一片泡棉。",
+            "body_en": "Set the sensor against the vents with a piece of foam between it and the board."
+          },
+          {
+            "title_zh": "接线",
+            "title_en": "Wire it up",
+            "body_zh": "SDA 接 GPIO8，SCL 接 GPIO9，两个模块都用 3.3 V 供电。",
+            "body_en": "SDA to GPIO8, SCL to GPIO9, and power both modules from 3.3 V."
+          }
+        ]
+      },
+      {
+        "key": "product",
+        "status": "in_progress",
+        "summary_zh": "与一支可靠的温度计并排放一小时，把差值写成软件偏移。",
+        "summary_en": "Leave it next to a trusted thermometer for an hour and store the difference as a software offset."
+      }
+    ]
+  },
+  {
+    "slug": "hand-crank-gear-demo",
+    "title_zh": "手摇齿轮演示台",
+    "title_en": "Hand-crank gear demo",
+    "description_zh": "【示例项目】24 齿带 12 齿，摇一圈、小齿轮转两圈。用来给孩子讲传动比，也适合练习孔轴公差。",
+    "description_en": "[Sample project] A 24-tooth gear drives a 12-tooth pinion, so one turn of the crank gives two at the pinion. Made for explaining gear ratios, and for practising shaft fits.",
+    "category": "mechanical",
+    "difficulty": 2,
+    "cost_estimate": 18,
+    "thumbnail": "/thumbs/gear-demo.jpg",
+    "created_at": "2026-12-24T08:00:00.000Z",
+    "bom": [
+      {
+        "name_zh": "PLA 耗材",
+        "name_en": "PLA filament",
+        "qty": 0.2,
+        "unit": "kg",
+        "unit_price": 70
+      },
+      {
+        "name_zh": "锂基润滑脂",
+        "name_en": "Lithium grease",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 4
+      }
+    ],
+    "phases": [
+      {
+        "key": "design",
+        "status": "done",
+        "summary_zh": "模数 3，中心距 54 mm。齿形是便于打印的梯形近似，不是渐开线，只适合低速演示。",
+        "summary_en": "Module 3 with a 54 mm centre distance. The teeth are printable trapezoids rather than involutes, so this is for slow demonstration only."
+      },
+      {
+        "key": "prototype",
+        "status": "done",
+        "summary_zh": "轴径 8 mm、孔径 8.4 mm。先单独打一根轴和一个孔，能自由转动再打整套。",
+        "summary_en": "The shafts are 8 mm in 8.4 mm bores. Print one shaft and one bore first and check they turn freely."
+      },
+      {
+        "key": "manufacturing",
+        "status": "done",
+        "summary_zh": "模型按装配位置导出，切片时先拆分成独立零件再分别摆平。",
+        "summary_en": "The model is exported as assembled. Split it into parts in your slicer and lay each one flat.",
+        "model_url": "/models/gear-demo.stl",
+        "files": [
+          {
+            "name": "gear-demo.stl",
+            "url": "/models/gear-demo.stl"
+          }
+        ],
+        "assembly": [
+          {
+            "title_zh": "打印并去毛刺",
+            "title_en": "Print and deburr",
+            "body_zh": "齿面和孔口用小锉刀修一遍。",
+            "body_en": "Run a small file over the teeth and the bore edges."
+          },
+          {
+            "title_zh": "装上齿轮",
+            "title_en": "Fit the gears",
+            "body_zh": "两根轴抹一点润滑脂，先套大齿轮，再让小齿轮的齿对准齿槽放下。",
+            "body_en": "Grease both shafts lightly. Fit the large gear, then lower the pinion with its teeth in the gaps."
+          },
+          {
+            "title_zh": "装手柄",
+            "title_en": "Fit the handle",
+            "body_zh": "手柄插进大齿轮的减重孔，用一滴胶固定。",
+            "body_en": "Push the handle into one of the holes in the large gear and fix it with a drop of glue."
+          }
+        ]
+      },
+      {
+        "key": "product",
+        "status": "done",
+        "summary_zh": "在两个齿轮上各贴一个箭头，数圈数就能看出 2:1。",
+        "summary_en": "Stick an arrow on each gear and count the turns to see the 2:1 ratio."
+      }
+    ]
+  },
+  {
+    "slug": "automatic-plant-waterer",
+    "title_zh": "自动浇花器",
+    "title_en": "Automatic plant waterer",
+    "description_zh": "【示例项目】打印外壳、水泵和土壤湿度传感器的组合。土干了就浇几秒，水箱空了会提醒。",
+    "description_en": "[Sample project] A printed housing, a pump and a soil moisture sensor working together. It waters for a few seconds when the soil is dry and warns you when the tank is empty.",
+    "category": "hybrid",
+    "difficulty": 4,
+    "cost_estimate": 96,
+    "thumbnail": "/thumbs/plant-waterer.jpg",
+    "created_at": "2026-12-25T08:00:00.000Z",
+    "bom": [
+      {
+        "name_zh": "ESP32-C3 开发板",
+        "name_en": "ESP32-C3 dev board",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 16
+      },
+      {
+        "name_zh": "5 V 微型潜水泵",
+        "name_en": "5 V mini submersible pump",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 8
+      },
+      {
+        "name_zh": "电容式土壤湿度传感器",
+        "name_en": "Capacitive soil moisture sensor",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 7
+      },
+      {
+        "name_zh": "MOSFET 驱动模块",
+        "name_en": "MOSFET driver module",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 5
+      },
+      {
+        "name_zh": "硅胶软管 Ø5 mm",
+        "name_en": "Silicone tube, 5 mm",
+        "qty": 0.5,
+        "unit": "m",
+        "unit_price": 6
+      },
+      {
+        "name_zh": "食品级密封水盒",
+        "name_en": "Food-grade sealed tank",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 15
+      },
+      {
+        "name_zh": "PETG 耗材",
+        "name_en": "PETG filament",
+        "qty": 0.18,
+        "unit": "kg",
+        "unit_price": 75
+      },
+      {
+        "name_zh": "5 V 2 A 电源",
+        "name_en": "5 V 2 A power supply",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 18
+      }
+    ],
+    "phases": [
+      {
+        "key": "design",
+        "status": "done",
+        "summary_zh": "外壳分成两个腔：大腔放水盒，小腔放控制板，中间有隔墙。水泵由 MOSFET 控制，单次运行上限写死为 8 秒，防止传感器失灵时泛水。",
+        "summary_en": "The housing has two chambers with a wall between them: the larger one holds the tank, the smaller one the electronics. A MOSFET switches the pump, and each run is capped at 8 seconds so a failed sensor cannot cause a flood."
+      },
+      {
+        "key": "prototype",
+        "status": "in_progress",
+        "summary_zh": "先用一杯水和一盆干土标定：记下空气中和水中的读数，把两者中点当作初始阈值。",
+        "summary_en": "Calibrate with a cup of water and a pot of dry soil. Note the readings in air and in water, and start with the midpoint as the threshold.",
+        "model_url": "/models/plant-waterer.stl",
+        "files": [
+          {
+            "name": "plant-waterer.stl",
+            "url": "/models/plant-waterer.stl"
+          }
+        ],
+        "assembly": [
+          {
+            "title_zh": "测试水泵",
+            "title_en": "Test the pump",
+            "body_zh": "水泵必须浸在水里再通电，干转几十秒就可能烧坏。",
+            "body_en": "Submerge the pump before powering it. Running dry can burn it out in under a minute."
+          },
+          {
+            "title_zh": "分隔水电",
+            "title_en": "Keep water and power apart",
+            "body_zh": "控制板放在高于水面的一侧，线缆下垂成滴水弯再进壳。",
+            "body_en": "Mount the board above the water line and let the cables sag into a drip loop before they enter the case."
+          },
+          {
+            "title_zh": "插入传感器",
+            "title_en": "Insert the sensor",
+            "body_zh": "只插到刻线，露出的电路部分涂一层三防漆。",
+            "body_en": "Push it in only as far as the line and coat the exposed circuitry with conformal coating."
+          }
+        ]
+      },
+      {
+        "key": "manufacturing",
+        "status": "planned"
+      },
+      {
+        "key": "product",
+        "status": "planned"
+      }
+    ]
+  },
+  {
+    "slug": "sensor-dashboard-service",
+    "title_zh": "传感器数据看板服务",
+    "title_en": "Sensor dashboard service",
+    "description_zh": "【示例项目】自己托管的小服务：设备用 HTTP 上报读数，网页看曲线，超过阈值发提醒。",
+    "description_en": "[Sample project] A small self-hosted service. Devices post readings over HTTP, a web page charts them, and a threshold triggers an alert.",
+    "category": "online-service",
+    "difficulty": 4,
+    "cost_estimate": 30,
+    "thumbnail": "/thumbs/sensor-dashboard.jpg",
+    "created_at": "2026-12-26T08:00:00.000Z",
+    "bom": [
+      {
+        "name_zh": "小型云主机（每月）",
+        "name_en": "Small cloud server, per month",
+        "qty": 1,
+        "unit": "month",
+        "unit_price": 30
+      }
+    ],
+    "phases": [
+      {
+        "key": "design",
+        "status": "done",
+        "summary_zh": "一张读数表：设备号、指标、数值、时间。先用 SQLite，单机每天几万条绰绰有余。",
+        "summary_en": "One readings table: device, metric, value and time. SQLite is plenty for tens of thousands of rows a day on one machine."
+      },
+      {
+        "key": "prototype",
+        "status": "done",
+        "summary_zh": "用脚本模拟十台设备连续上报一天，检查曲线有没有断点。",
+        "summary_en": "Simulate ten devices reporting for a day with a script and look for gaps in the chart."
+      },
+      {
+        "key": "manufacturing",
+        "status": "in_progress",
+        "summary_zh": "给每台设备发独立密钥，反向代理负责 HTTPS，数据库每天备份一次。",
+        "summary_en": "Give each device its own key, let the reverse proxy handle HTTPS, and back up the database daily.",
+        "assembly": [
+          {
+            "title_zh": "部署服务",
+            "title_en": "Deploy the service",
+            "body_zh": "放在进程守护下运行，并配置健康检查。",
+            "body_en": "Run it under a process manager with a health check."
+          },
+          {
+            "title_zh": "接入第一台设备",
+            "title_en": "Connect the first device",
+            "body_zh": "让设备每 60 秒上报一次，断网时先缓存在本地。",
+            "body_en": "Report every 60 seconds and buffer locally while the network is down."
+          },
+          {
+            "title_zh": "设置提醒",
+            "title_en": "Set an alert",
+            "body_zh": "连续三次超过阈值才提醒，避免单次抖动误报。",
+            "body_en": "Alert only after three readings in a row cross the threshold, so one spike does not wake you."
+          }
+        ]
+      },
+      {
+        "key": "product",
+        "status": "planned"
+      }
+    ]
+  },
+  {
+    "slug": "esp32-co2-monitor",
+    "title_zh": "ESP32 二氧化碳监测仪",
+    "title_en": "ESP32 CO₂ monitor",
+    "description_zh": "【示例项目】从桌面温湿度计的原型阶段 Fork：换成 SCD41 传感器，外壳加高、多开一道通风缝，提醒你该开窗了。",
+    "description_en": "[Sample project] Forked from the desk climate monitor at the prototype phase. It swaps in an SCD41 sensor, with a taller case and one more vent, and tells you when to open a window.",
+    "category": "electronics",
+    "difficulty": 3,
+    "cost_estimate": 185,
+    "thumbnail": "/thumbs/co2-monitor.jpg",
+    "created_at": "2026-12-27T08:00:00.000Z",
+    "forked_from": "esp32-desk-climate-monitor",
+    "forked_phase": "prototype",
+    "bom": [
+      {
+        "name_zh": "ESP32-S3 开发板",
+        "name_en": "ESP32-S3 dev board",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 32
+      },
+      {
+        "name_zh": "SCD41 二氧化碳模块",
+        "name_en": "SCD41 CO₂ module",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 125
+      },
+      {
+        "name_zh": "1.3 寸 OLED 屏 (I²C)",
+        "name_en": "1.3 in OLED display (I²C)",
+        "qty": 1,
+        "unit": "pcs",
+        "unit_price": 15
+      },
+      {
+        "name_zh": "杜邦线",
+        "name_en": "Jumper wires",
+        "qty": 8,
+        "unit": "pcs",
+        "unit_price": 0.15
+      },
+      {
+        "name_zh": "M2.5×6 自攻螺丝",
+        "name_en": "M2.5×6 self-tapping screws",
+        "qty": 4,
+        "unit": "pcs",
+        "unit_price": 0.1
+      },
+      {
+        "name_zh": "PETG 耗材",
+        "name_en": "PETG filament",
+        "qty": 0.05,
+        "unit": "kg",
+        "unit_price": 75
+      }
+    ],
+    "phases": [
+      {
+        "key": "design",
+        "status": "done",
+        "summary_zh": "传感器和屏幕共用一条 I²C 总线（SHT31 地址 0x44，OLED 地址 0x3C），只占两个 GPIO。",
+        "summary_en": "The sensor and display share one I²C bus (SHT31 at 0x44, OLED at 0x3C), so they use only two GPIOs."
+      },
+      {
+        "key": "prototype",
+        "status": "done",
+        "summary_zh": "先在面包板上跑通读数和显示。传感器离主板至少 3 cm，否则会被芯片发热带高。",
+        "summary_en": "Get readings and display working on a breadboard. Keep the sensor at least 3 cm from the board, or heat from the chip will skew it."
+      },
+      {
+        "key": "manufacturing",
+        "status": "in_progress",
+        "summary_zh": "外壳高度从 28 mm 加到 38 mm，通风缝从四道加到五道，其余尺寸不变。",
+        "summary_en": "The case grows from 28 mm to 38 mm tall and gains a fifth vent. Everything else keeps its size.",
+        "model_url": "/models/co2-monitor.stl",
+        "files": [
+          {
+            "name": "co2-monitor.stl",
+            "url": "/models/co2-monitor.stl"
+          }
+        ],
+        "assembly": [
+          {
+            "title_zh": "替换传感器",
+            "title_en": "Swap the sensor",
+            "body_zh": "SCD41 同样走 I²C，地址是 0x62，接线不用改。",
+            "body_en": "The SCD41 also speaks I²C, at address 0x62, so the wiring stays the same."
+          },
+          {
+            "title_zh": "室外校准",
+            "title_en": "Calibrate outdoors",
+            "body_zh": "在户外通风处运行几分钟，再按约 420 ppm 做强制校准。",
+            "body_en": "Run it outdoors for a few minutes, then force-calibrate at about 420 ppm."
+          }
+        ]
+      },
+      {
+        "key": "product",
+        "status": "planned"
+      }
+    ]
+  }
+]
