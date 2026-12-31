@@ -1,8 +1,9 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import Database from 'better-sqlite3';
+import { databasePath, ensureDataDirs } from './storage.ts';
 
-const SCHEMA = `
+export { databasePath };
+
+const SCHEMA_V1 = `
   CREATE TABLE projects (
     id             TEXT PRIMARY KEY,
     slug           TEXT NOT NULL UNIQUE,
@@ -26,13 +27,36 @@ const SCHEMA = `
   CREATE INDEX projects_parent ON projects (forked_from);
 `;
 
+const SCHEMA_V2 = `
+  CREATE TABLE credentials (
+    id           TEXT PRIMARY KEY,
+    label        TEXT NOT NULL,
+    author_name  TEXT NOT NULL,
+    author_url   TEXT,
+    role         TEXT NOT NULL CHECK (role IN ('admin', 'publisher')),
+    token_prefix TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    created_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at   TEXT
+  );
+  CREATE INDEX credentials_prefix ON credentials (token_prefix);
+  CREATE INDEX credentials_role ON credentials (role);
+
+  ALTER TABLE projects ADD COLUMN author_name TEXT;
+  ALTER TABLE projects ADD COLUMN credential_id TEXT REFERENCES credentials(id) ON DELETE SET NULL;
+  ALTER TABLE projects ADD COLUMN license TEXT NOT NULL DEFAULT 'MIT';
+  ALTER TABLE projects ADD COLUMN updated_at TEXT;
+  CREATE INDEX projects_credential ON projects (credential_id);
+`;
+
 /** Each entry upgrades the schema by one user_version. Append; never edit a released entry. */
-const MIGRATIONS = [SCHEMA];
+const MIGRATIONS = [SCHEMA_V1, SCHEMA_V2];
 
 export type Db = Database.Database;
 
 export function openDb(file: string): Db {
-  if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  if (file !== ':memory:') ensureDataDirs({ dbFile: file });
   const db = new Database(file);
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 5000');
@@ -44,8 +68,6 @@ export function openDb(file: string): Db {
   }).immediate();
   return db;
 }
-
-export const databasePath = () => process.env.DATABASE_PATH || './var/guild.db';
 
 const holder = globalThis as { guildDb?: Db };
 

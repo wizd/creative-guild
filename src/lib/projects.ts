@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { AuthPrincipal } from './credentials.ts';
 import type { Db } from './db.ts';
 import {
   CATEGORIES,
@@ -11,11 +12,22 @@ import {
   type ImportRecord,
   type ListProjectsInput,
   type Project,
+  type SortOption,
+  type UpdateProjectInput,
+  type UpsertProjectInput,
 } from './schema.ts';
 
 type Row = Omit<Project, 'phases' | 'bom'> & { phases: string; bom: string };
 
-const fromRow = (row: Row): Project => ({ ...row, phases: JSON.parse(row.phases), bom: JSON.parse(row.bom) });
+const fromRow = (row: Row): Project => ({
+  ...row,
+  phases: JSON.parse(row.phases),
+  bom: JSON.parse(row.bom),
+  author_name: row.author_name ?? null,
+  credential_id: row.credential_id ?? null,
+  license: row.license || 'MIT',
+  updated_at: row.updated_at ?? null,
+});
 
 export const bomTotal = (bom: BomItem[]) =>
   Math.round(bom.reduce((sum, item) => sum + item.qty * item.unit_price, 0) * 100) / 100;
@@ -47,17 +59,24 @@ function filter({ category, query }: { category?: Category; query?: string }) {
   }
   if (query) {
     params.like = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
-    const columns = ['title_zh', 'title_en', 'description_zh', 'description_en'];
-    where.push(`(${columns.map((c) => `${c} LIKE @like ESCAPE '\\'`).join(' OR ')})`);
+    const columns = ['title_zh', 'title_en', 'description_zh', 'description_en', 'author_name'];
+    where.push(`(${columns.map((c) => `COALESCE(${c}, '') LIKE @like ESCAPE '\\'`).join(' OR ')})`);
   }
   return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
 }
 
+const ORDER_BY: Record<SortOption, string> = {
+  newest: 'ORDER BY created_at DESC, id',
+  difficulty: 'ORDER BY difficulty ASC, created_at DESC, id',
+  cost: 'ORDER BY cost_estimate ASC, created_at DESC, id',
+};
+
 export function listProjects(db: Db, input: ListProjectsInput) {
   const { sql, params } = filter(input);
   const { total } = db.prepare(`SELECT count(*) AS total FROM projects ${sql}`).get(params) as { total: number };
+  const order = ORDER_BY[input.sort ?? 'newest'] ?? ORDER_BY.newest;
   const rows = db
-    .prepare(`SELECT * FROM projects ${sql} ORDER BY created_at DESC, id LIMIT @limit OFFSET @offset`)
+    .prepare(`SELECT * FROM projects ${sql} ${order} LIMIT @limit OFFSET @offset`)
     .all({ ...params, limit: input.limit, offset: input.offset }) as Row[];
   return { projects: rows.map(fromRow), total };
 }
@@ -91,7 +110,18 @@ function save(db: Db, project: Project) {
   ).run(row);
 }
 
-function toProject(input: CreateProjectInput, slug: string): Project {
+export type ProjectActor = Pick<AuthPrincipal, 'role' | 'author_name' | 'credential_id'>;
+
+export function canMutateProject(project: Project, actor: ProjectActor): boolean {
+  if (actor.role === 'admin') return true;
+  if (actor.role === 'publisher' && actor.credential_id && project.credential_id === actor.credential_id) {
+    return true;
+  }
+  return false;
+}
+
+function toProject(input: CreateProjectInput, slug: string, actor?: ProjectActor): Project {
+  const now = new Date().toISOString();
   return {
     id: randomUUID(),
     slug,
@@ -106,24 +136,125 @@ function toProject(input: CreateProjectInput, slug: string): Project {
     difficulty: input.difficulty,
     github_url: input.github_url ?? null,
     thumbnail: input.thumbnail ?? null,
-    created_at: new Date().toISOString(),
+    created_at: now,
+    updated_at: now,
     forked_from: null,
     forked_phase: null,
+    author_name: input.author_name ?? actor?.author_name ?? null,
+    credential_id: actor?.credential_id ?? null,
+    license: input.license ?? 'MIT',
   };
 }
 
-export function createProject(db: Db, input: CreateProjectInput): Project {
+export function createProject(db: Db, input: CreateProjectInput, actor?: ProjectActor): Project {
   return db
     .transaction(() => {
-      const project = toProject(input, freeSlug(db, input.slug ?? slugify(input.title_en ?? '')));
+      const project = toProject(input, freeSlug(db, input.slug ?? slugify(input.title_en ?? '')), actor);
       save(db, project);
       return project;
     })
     .immediate();
 }
 
+export function upsertProject(
+  db: Db,
+  input: UpsertProjectInput,
+  actor: ProjectActor,
+): { ok: true; project: Project; created: boolean } | { ok: false; reason: 'forbidden' } {
+  return db
+    .transaction(() => {
+      const existing = getProject(db, input.slug);
+      if (!existing) {
+        const project = toProject(input, input.slug, actor);
+        save(db, project);
+        return { ok: true as const, project, created: true };
+      }
+      if (!canMutateProject(existing, actor)) {
+        return { ok: false as const, reason: 'forbidden' as const };
+      }
+      const updated = toProject(input, existing.slug, actor);
+      updated.id = existing.id;
+      updated.created_at = existing.created_at;
+      updated.updated_at = new Date().toISOString();
+      updated.forked_from = existing.forked_from;
+      updated.forked_phase = existing.forked_phase;
+      updated.credential_id = existing.credential_id ?? actor.credential_id ?? null;
+      updated.author_name = input.author_name ?? existing.author_name ?? actor.author_name ?? null;
+      save(db, updated);
+      return { ok: true as const, project: updated, created: false };
+    })
+    .immediate();
+}
+
+export function updateProject(
+  db: Db,
+  input: UpdateProjectInput,
+  actor: ProjectActor,
+): { ok: true; project: Project } | { ok: false; reason: 'not_found' | 'forbidden' } {
+  return db
+    .transaction(() => {
+      const existing = getProject(db, input.project);
+      if (!existing) return { ok: false as const, reason: 'not_found' as const };
+      if (!canMutateProject(existing, actor)) return { ok: false as const, reason: 'forbidden' as const };
+
+      const mergedPhases = input.phases
+        ? PHASE_KEYS.map(
+            (key) =>
+              input.phases!.find((p) => p.key === key) ??
+              existing.phases.find((p) => p.key === key) ??
+              emptyPhase(key),
+          )
+        : existing.phases;
+
+      const nextBom = input.bom ?? existing.bom;
+      const nextCost =
+        input.cost_estimate !== undefined
+          ? input.cost_estimate
+          : input.bom !== undefined && existing.cost_estimate === bomTotal(existing.bom)
+            ? bomTotal(nextBom)
+            : existing.cost_estimate;
+
+      const updated: Project = {
+        ...existing,
+        title_zh: input.title_zh ?? existing.title_zh,
+        title_en: input.title_en ?? existing.title_en,
+        description_zh: input.description_zh ?? existing.description_zh,
+        description_en: input.description_en ?? existing.description_en,
+        category: input.category ?? existing.category,
+        phases: mergedPhases,
+        bom: nextBom,
+        cost_estimate: nextCost,
+        difficulty: input.difficulty ?? existing.difficulty,
+        github_url: input.github_url !== undefined ? input.github_url : existing.github_url,
+        thumbnail: input.thumbnail !== undefined ? input.thumbnail : existing.thumbnail,
+        license: input.license ?? existing.license,
+        author_name: input.author_name !== undefined ? input.author_name : existing.author_name,
+        updated_at: new Date().toISOString(),
+      };
+      save(db, updated);
+      return { ok: true as const, project: updated };
+    })
+    .immediate();
+}
+
+export function deleteProjectAuthorized(
+  db: Db,
+  idOrSlug: string,
+  actor: ProjectActor,
+): { ok: true; deleted: { id: string; slug: string } } | { ok: false; reason: 'not_found' | 'forbidden' } {
+  return db
+    .transaction(() => {
+      const existing = getProject(db, idOrSlug);
+      if (!existing) return { ok: false as const, reason: 'not_found' as const };
+      if (!canMutateProject(existing, actor)) return { ok: false as const, reason: 'forbidden' as const };
+      db.prepare('DELETE FROM projects WHERE id = ?').run(existing.id);
+      return { ok: true as const, deleted: { id: existing.id, slug: existing.slug } };
+    })
+    .immediate();
+}
+
 /** Copies a project up to and including `phase`; the later phases start empty. Null when the parent is unknown. */
-export function forkProject(db: Db, input: ForkProjectInput): Project | null {
+export function forkProject(db: Db, input: ForkProjectInput, actor?: ProjectActor): Project | null {
   return db
     .transaction(() => {
       const parent = getProject(db, input.project);
@@ -131,6 +262,7 @@ export function forkProject(db: Db, input: ForkProjectInput): Project | null {
       const last = PHASE_KEYS.indexOf(input.phase);
       const title_zh = input.title_zh || input.title_en || `${parent.title_zh}（Fork）`;
       const title_en = input.title_en || input.title_zh || `${parent.title_en} (fork)`;
+      const now = new Date().toISOString();
       const fork: Project = {
         ...parent,
         id: randomUUID(),
@@ -141,9 +273,13 @@ export function forkProject(db: Db, input: ForkProjectInput): Project | null {
         description_en: input.description_en || input.description_zh || parent.description_en,
         phases: parent.phases.map((p, i) => (i <= last ? p : emptyPhase(p.key))),
         github_url: input.github_url ?? null,
-        created_at: new Date().toISOString(),
+        created_at: now,
+        updated_at: now,
         forked_from: parent.id,
         forked_phase: input.phase,
+        author_name: input.author_name ?? actor?.author_name ?? null,
+        credential_id: actor?.credential_id ?? null,
+        license: parent.license || 'MIT',
       };
       save(db, fork);
       return fork;
@@ -157,7 +293,12 @@ export function importProjects(db: Db, records: ImportRecord[]) {
     for (const record of records) {
       const existing = getProject(db, record.slug);
       const project = toProject(record, record.slug);
+      if (existing) project.id = existing.id;
       project.created_at = record.created_at ?? existing?.created_at ?? project.created_at;
+      project.updated_at = record.updated_at ?? existing?.updated_at ?? project.created_at;
+      project.credential_id = existing?.credential_id ?? null;
+      project.author_name = record.author_name ?? existing?.author_name ?? null;
+      project.license = record.license ?? existing?.license ?? 'MIT';
       if (record.forked_from) {
         const parent = getProject(db, record.forked_from);
         if (!parent) throw new Error(`${record.slug}: forked_from "${record.forked_from}" not found`);
@@ -169,5 +310,5 @@ export function importProjects(db: Db, records: ImportRecord[]) {
   }).immediate();
 }
 
-export const deleteProject = (db: Db, slug: string) =>
-  db.prepare('DELETE FROM projects WHERE slug = ?').run(slug).changes > 0;
+export const deleteProject = (db: Db, idOrSlug: string) =>
+  db.prepare('DELETE FROM projects WHERE id = @ref OR slug = @ref').run({ ref: idOrSlug }).changes > 0;
