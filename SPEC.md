@@ -26,9 +26,10 @@ Next.js 15 (App Router, `force-dynamic`) · React 19 · TypeScript · Tailwind C
 | `src/lib/mcp.ts` + `src/app/mcp/route.ts` | 12 个 JSON-RPC / MCP 工具与 10 MB 请求体路由 |
 | `src/app/api/projects/` | `GET /api/projects` 与 `GET /api/projects/[slug]`（`no-store`） |
 | `src/app/api/assets/route.ts` | `POST /api/assets`（multipart 大文件上传，≤50 MB，Bearer 鉴权） |
-| `src/app/assets/[kind]/[filename]/route.ts` | `GET /assets/{thumbs,models,files}/{filename}` 动态静态服务（ETag + CORS） |
+| `src/app/assets/[kind]/[filename]/route.ts` | `GET /assets/{thumbs,models,files}/{filename}` 流式静态服务（`createReadStream` + ETag + CORS） |
 | `src/components/project-browser.tsx` | 首页动态筛选、实时防抖搜索、排序、刷新、骨架屏与加载更多 |
-| `src/components/stl-viewer.tsx` | Three.js 3D 查看器，同时支持 `.stl` 与 `.glb`/`.gltf` |
+| `src/components/stl-viewer.tsx` | Three.js 3D 查看器（`.stl` + `.glb`/`.gltf`），含 WebGL2 分层容错、Canvas 2D 软件 3D 无缝兜底、请求重试与失败重试按钮 |
+| `src/lib/model-viewer.ts`、`software-3d-renderer.ts` | 3D 模型拉取重试、GLB 损坏贴图剥离兜底、优先 GLB 初始选中与 Canvas 2D 画家算法交互渲染器 |
 | `src/components/whoami-tester.tsx` | `/[lang]/agents` 纯前端凭据自检卡片 |
 | `scripts/manage.ts` | CLI：项目 list/delete/backup，凭据 `token create/list/revoke` |
 | `scripts/import.ts` | 手动批量导入工具（不再在容器启动时自动执行） |

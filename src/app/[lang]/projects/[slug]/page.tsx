@@ -151,6 +151,7 @@ export default async function ProjectPage({ params }: Props) {
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         {models.length ? (
           <StlViewer
+            key={project.slug}
             models={models}
             color={CATEGORY_COLOR[project.category]}
             lang={lang}
@@ -164,6 +165,7 @@ export default async function ProjectPage({ params }: Props) {
               wireframe: t.wireframe,
               reset: t.resetView,
               download: t.downloadStl,
+              retry: t.retry,
             }}
           />
         ) : (

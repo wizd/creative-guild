@@ -353,6 +353,58 @@ try {
   }
 
   assert.deepEqual(problems, [], 'console and page errors');
+
+  // Verify Canvas 2D software 3D fallback when WebGL / WebGL2 is completely disabled.
+  await step('Canvas 2D software 3D fallback renders and rotates STL/GLB without WebGL', async () => {
+    const noGlBrowser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH,
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-webgl', '--disable-webgl2'],
+    });
+    const noGlProblems = [];
+    try {
+      const ctx = await noGlBrowser.newContext({ viewport: { width: 1360, height: 900 }, locale: 'zh-CN' });
+      const p = await ctx.newPage();
+      p.on('pageerror', (error) => noGlProblems.push(`${p.url()} ${error.message}`));
+      p.on('console', (message) => {
+        if (message.type() === 'error' || message.type() === 'warning') {
+          noGlProblems.push(`${p.url()} [${message.type()}] ${message.text()}`);
+        }
+      });
+
+      const targetSlugs = readOnly
+        ? ['modular-robot-chassis', 'mechanical-gear-clock']
+        : ['esp32-desk-climate-monitor', 'e2e-glb-prism'];
+
+      for (const slug of targetSlugs) {
+        await p.goto(`${BASE}/zh/projects/${slug}`);
+        await viewerReady(p);
+        assert.equal(await p.getByText('模型载入失败').count(), 0, `${slug} should not show model error`);
+        const canvas = p.locator('canvas').first();
+        assert.equal(await canvas.getAttribute('data-renderer'), 'software-2d', `${slug} should use software-2d`);
+        const before = await canvas.screenshot();
+        assert.ok(before.length > 2500, `${slug} software-2d canvas should render non-empty model`);
+        const box = await canvas.boundingBox();
+        assert.ok(box && box.width > 100 && box.height > 100);
+        await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await p.mouse.down();
+        await p.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 40, { steps: 6 });
+        await p.mouse.up();
+        await p.waitForTimeout(150);
+        const after = await canvas.screenshot();
+        assert.notDeepEqual(after, before, `${slug} software-2d drag should rotate model`);
+        await p.getByRole('button', { name: '线框' }).click();
+        assert.equal(await p.getByRole('button', { name: '线框' }).getAttribute('aria-pressed'), 'true');
+        if (SHOTS) {
+          await p.screenshot({ path: path.join(SHOTS, `13-fallback-2d-${slug}.png`) });
+        }
+      }
+      assert.deepEqual(noGlProblems, [], 'no-webgl console/page errors');
+      await ctx.close();
+    } finally {
+      await noGlBrowser.close();
+    }
+  });
+
   console.log('all steps passed');
 } finally {
   await browser.close();

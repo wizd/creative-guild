@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import { resolveAssetFile } from '@/lib/assets.ts';
+import { Readable } from 'node:stream';
+import { resolveAssetFile } from '../../../../lib/assets.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,8 +45,9 @@ export async function GET(request: Request, { params }: Context) {
   if (request.headers.get('if-none-match') === found.etag) {
     return new Response(null, { status: 304, headers });
   }
-  const data = fs.readFileSync(found.resolved.filePath);
-  return new Response(data, { status: 200, headers });
+  const nodeStream = fs.createReadStream(found.resolved.filePath);
+  const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+  return new Response(webStream, { status: 200, headers });
 }
 
 export async function HEAD(_request: Request, { params }: Context) {
