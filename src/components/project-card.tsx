@@ -1,0 +1,41 @@
+import Link from 'next/link';
+import { formatCost, getDict, pick, type Lang } from '@/lib/i18n.ts';
+import type { Project } from '@/lib/schema.ts';
+import { CategoryTag } from './category-tag.tsx';
+import { Difficulty, ForkIcon } from './icons.tsx';
+import { PhaseBar } from './phase-bar.tsx';
+import { Thumb } from './thumb.tsx';
+
+export function ProjectCard({ project, lang, eager }: { project: Project; lang: Lang; eager?: boolean }) {
+  const t = getDict(lang);
+  const done = project.phases.filter((p) => p.status === 'done').length;
+  return (
+    <article className="group relative flex flex-col overflow-hidden rounded-lg border border-line bg-sheet transition-colors focus-within:border-mat hover:border-mat">
+      <div className="relative">
+        <Thumb src={project.thumbnail} category={project.category} eager={eager} />
+        <div className="absolute top-3 left-3">
+          <CategoryTag category={project.category} label={t.category[project.category]} />
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <h2 className="text-xl wrap-anywhere">
+          <Link href={`/${lang}/projects/${project.slug}`} className="after:absolute after:inset-0 focus-visible:outline-none">
+            {pick(project, 'title', lang)}
+          </Link>
+        </h2>
+        <p className="line-clamp-2 text-soft wrap-anywhere">{pick(project, 'description', lang)}</p>
+        {project.forked_phase && (
+          <p className="flex items-center gap-1.5 text-sm text-soft">
+            <ForkIcon />
+            {t.forksFrom(t.phase[project.forked_phase])}
+          </p>
+        )}
+        <div className="mt-auto flex items-center justify-between gap-3 pt-1">
+          <Difficulty value={project.difficulty} label={t.difficultyOf(project.difficulty)} />
+          <span className="text-lg font-semibold tabular-nums">{formatCost(project.cost_estimate, lang)}</span>
+        </div>
+        <PhaseBar phases={project.phases} label={t.progress(done)} />
+      </div>
+    </article>
+  );
+}

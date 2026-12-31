@@ -1,0 +1,85 @@
+@import 'tailwindcss';
+
+/* The site is a workbench: pages are drafting paper by day and a cutting mat by night. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+:root {
+  color-scheme: light;
+  --c-page: #edf1ee;
+  --c-sheet: #ffffff;
+  --c-ink: #14231e;
+  --c-soft: #51635c;
+  --c-line: #cad5cf;
+  --c-mat: #0f5b4a;
+  --c-on-mat: #ffffff;
+  --c-link: #0c6450;
+  --c-signal: #b86f00;
+  --c-danger: #b3261e;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --c-page: #0b1d18;
+  --c-sheet: #112a23;
+  --c-ink: #e5eeea;
+  --c-soft: #9ab0a7;
+  --c-line: #26463c;
+  --c-mat: #54c7a5;
+  --c-on-mat: #06211a;
+  --c-link: #6fd4b5;
+  --c-signal: #f2b01e;
+  --c-danger: #ff9a91;
+}
+
+@theme inline {
+  --color-page: var(--c-page);
+  --color-sheet: var(--c-sheet);
+  --color-ink: var(--c-ink);
+  --color-soft: var(--c-soft);
+  --color-line: var(--c-line);
+  --color-mat: var(--c-mat);
+  --color-on-mat: var(--c-on-mat);
+  --color-link: var(--c-link);
+  --color-signal: var(--c-signal);
+  --color-danger: var(--c-danger);
+  --font-sans: 'Barlow', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
+  --font-display: 'Barlow Condensed', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
+}
+
+@layer base {
+  body {
+    background: var(--c-page);
+    color: var(--c-ink);
+    font-family: var(--font-sans);
+    line-height: 1.6;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--c-mat);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
+
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 font-medium transition-colors;
+}
+@utility btn-solid {
+  @apply btn bg-mat text-on-mat hover:bg-mat/85;
+}
+@utility btn-line {
+  @apply btn border border-line bg-sheet text-ink hover:border-mat;
+}
+@utility field {
+  @apply w-full rounded-md border border-line bg-sheet px-3 py-2.5 text-ink placeholder:text-soft;
+}

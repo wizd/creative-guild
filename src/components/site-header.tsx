@@ -1,0 +1,34 @@
+import Link from 'next/link';
+import { Suspense } from 'react';
+import { getDict, type Lang } from '@/lib/i18n.ts';
+import { LangSwitch, ThemeToggle } from './header-controls.tsx';
+import { LogoMark, SearchIcon } from './icons.tsx';
+import { SearchInput } from './search-input.tsx';
+
+export function SiteHeader({ lang }: { lang: Lang }) {
+  const t = getDict(lang);
+  return (
+    <header className="border-b border-line bg-sheet">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
+        <Link href={`/${lang}`} className="flex min-h-11 items-center gap-2.5 font-display text-2xl font-semibold">
+          <LogoMark />
+          {t.brand}
+        </Link>
+        <form action={`/${lang}`} role="search" className="order-last flex w-full sm:order-none sm:mx-auto sm:w-auto sm:max-w-md sm:flex-1">
+          <Suspense fallback={<span className="field rounded-r-none">&nbsp;</span>}>
+            <SearchInput label={t.searchPlaceholder} />
+          </Suspense>
+          <button type="submit" aria-label={t.search} className="grid w-12 place-items-center rounded-r-md border border-l-0 border-line text-ink hover:bg-line/50">
+            <SearchIcon />
+          </button>
+        </form>
+        <div className="ml-auto flex items-center sm:ml-0">
+          <Suspense>
+            <LangSwitch lang={lang} label={t.otherLang} />
+          </Suspense>
+          <ThemeToggle label={t.theme} />
+        </div>
+      </div>
+    </header>
+  );
+}
