@@ -1,0 +1,39 @@
+# Run through deploy/remote.sh, which sets APP_UID and APP_GID and the project directory.
+name: creative-guild
+services:
+  web:
+    image: creative-guild:latest
+    container_name: creative-guild
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    user: "${APP_UID}:${APP_GID}"
+    env_file: .env
+    environment:
+      SITE_URL: https://guild.vcorp.ai
+      DATABASE_PATH: /app/var/guild.db
+    volumes:
+      - ./var:/app/var
+    networks: [coolify]
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: { max-size: 10m, max-file: "3" }
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.creative-guild-http.rule: Host(`guild.vcorp.ai`)
+      traefik.http.routers.creative-guild-http.entrypoints: http
+      traefik.http.routers.creative-guild-http.middlewares: creative-guild-https
+      traefik.http.middlewares.creative-guild-https.redirectscheme.scheme: https
+      traefik.http.routers.creative-guild.rule: Host(`guild.vcorp.ai`)
+      traefik.http.routers.creative-guild.entrypoints: https
+      traefik.http.routers.creative-guild.tls: "true"
+      traefik.http.routers.creative-guild.tls.certresolver: letsencrypt
+      traefik.http.routers.creative-guild.service: creative-guild
+      traefik.http.services.creative-guild.loadbalancer.server.port: "3000"
+# The network that Coolify's Traefik already listens on.
+networks:
+  coolify:
+    external: true
