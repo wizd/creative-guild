@@ -112,11 +112,11 @@ export function ProjectBrowser({
       setError(null);
 
       const trimmed = next.query.trim().slice(0, 200);
-      stateRef.current = { category: next.category, query: trimmed, sort: next.sort, offset: next.offset };
+      stateRef.current = { category: next.category, query: trimmed, sort: next.sort, offset: append ? stateRef.current.offset : next.offset };
       setCategory(next.category);
       setQuery(trimmed);
       setSort(next.sort);
-      setOffset(next.offset);
+      if (!append) setOffset(next.offset);
 
       const apiParams = new URLSearchParams();
       if (next.category) apiParams.set('category', next.category);
@@ -139,7 +139,7 @@ export function ProjectBrowser({
         const data = (await res.json()) as ApiResponse;
         setCounts(data.counts);
         setTotal(data.total);
-        setOffset(data.offset);
+        if (!append) setOffset(data.offset);
         setProjects((prev) => {
           if (!append) return data.projects;
           const seen = new Set(prev.map((p) => p.id));
