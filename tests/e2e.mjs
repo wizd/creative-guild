@@ -118,20 +118,23 @@ const step = async (name, run) => {
 };
 
 const cards = (page) => page.locator('main article');
-const viewerReady = (page) => page.getByText(/ × .+ (mm|m)/).waitFor({ timeout: 60000 });
+const viewerReady = (page) =>
+  page.locator('figure, section#overview').getByText(/\d+(?:\.\d+)? × \d+(?:\.\d+)? × \d+(?:\.\d+)? (mm|m)/).first().waitFor({ timeout: 60000 });
 
 try {
   const page = await open();
 
   // Discover live slugs dynamically when running against production in READ_ONLY mode
-  const apiListRes = await fetch(`${BASE}/api/projects?limit=24`);
+  const apiListRes = await fetch(`${BASE}/api/projects?limit=100`);
   const apiList = await apiListRes.json();
   const sampleProject =
     apiList.projects.find((p) => p.slug === 'esp32-desk-climate-monitor') ||
+    apiList.projects.find((p) => p.slug === 'open-ble-item-tracker-tag') ||
     apiList.projects.find((p) => p.phases?.some((ph) => ph.model_url)) ||
     apiList.projects[0];
   const secondaryProject =
     apiList.projects.find((p) => p.slug === 'hand-crank-gear-demo') ||
+    apiList.projects.find((p) => p.slug === 'acoustic-passive-phone-amplifier-boombox-papercraft') ||
     apiList.projects.find((p) => p.slug !== sampleProject.slug && p.phases?.some((ph) => ph.model_url)) ||
     sampleProject;
   const searchTerm = readOnly ? sampleProject.title_zh.slice(0, 2) : '温湿度';
@@ -160,10 +163,10 @@ try {
     await page.getByRole('navigation', { name: '按分类筛选' }).getByRole('link', { name: /^全部/ }).click();
     await page.waitForURL((u) => !u.searchParams.has('category'));
     await page.getByRole('searchbox').fill(searchTerm);
-    await page.keyboard.press('Enter');
     await page.waitForURL(/q=/);
+    await page.getByRole('heading', { level: 1, name: new RegExp(searchTerm) }).waitFor();
     assert.ok((await cards(page).count()) >= 1);
-    await page.goto(`${BASE}/zh?q=zzzz-nothing`);
+    await page.goto(`${BASE}/zh?q=zzzz-nothing`, { waitUntil: 'domcontentloaded' });
     await page.getByText('没有匹配的项目').waitFor();
     await shot(page, '08-empty-search');
   });
