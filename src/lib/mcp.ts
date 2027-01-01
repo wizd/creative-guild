@@ -147,7 +147,7 @@ function decodeBase64Strict(raw: string): Buffer | null {
 
 export const METHODS: Record<string, Method> = {
   list_projects: method(
-    'List maker projects, newest first (or sorted by difficulty/cost). Filter by category, engineering feature (lceda_pcb/assembly_gallery/scene_previews), and free-text query.',
+    'List maker projects, newest first (or sorted by difficulty/cost). Filter by category, engineering feature (lceda_pcb/pcb_3d/assembly_gallery/scene_previews), and free-text query.',
     'public',
     listProjectsInput,
     (params, ctx) => {

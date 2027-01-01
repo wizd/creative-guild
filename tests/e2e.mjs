@@ -187,6 +187,7 @@ try {
     );
     assert.equal('papercraft' in data.counts, false);
     assert.ok(data.featureCounts && typeof data.featureCounts.lceda_pcb === 'number');
+    assert.equal(typeof data.featureCounts.pcb_3d, 'number');
 
     // Removed papercraft category is rejected on REST API and gracefully falls back on UI pages
     const badCat = await fetch(`${BASE}/api/projects?category=papercraft`);
@@ -197,6 +198,7 @@ try {
       assert.equal(await page.locator('nav').getByText(/纸模|Papercraft/i).count(), 0);
     }
     assert.equal(typeof data.projects[0].has_lceda_pcb, 'boolean');
+    assert.equal(typeof data.projects[0].has_pcb_3d, 'boolean');
     assert.equal(typeof data.projects[0].has_assembly_gallery, 'boolean');
     assert.equal(typeof data.projects[0].has_scene_previews, 'boolean');
 
@@ -420,6 +422,8 @@ try {
       const scene2 = await uploadMultipart('image', 'scene-night.svg', makeEngineeringSvg('ZXDR-V1 Night Lamp', 'Cycles 2400x1350 Night Mode', '#f2b01e'), 'image/svg+xml');
       const pcbTop = await uploadMultipart('image', 'pcb1-top.svg', makeEngineeringSvg('PCB1 Mainboard TOP', '96x64mm 4-Layer ENIG ERC 0 / DRC 0', '#54c7a5'), 'image/svg+xml');
       const pcbBot = await uploadMultipart('image', 'pcb1-bottom.svg', makeEngineeringSvg('PCB1 Mainboard BOTTOM', 'ESP32-S3 + ES7210 + ES8311', '#6fd4b5'), 'image/svg+xml');
+      const pcb3dTop = await uploadMultipart('image', 'pcb2-3d-top.svg', makeEngineeringSvg('PCB2 3D TOP RENDER', 'USB-C 4L 3D Assembly View', '#38bdf8'), 'image/svg+xml');
+      const pcb3dBot = await uploadMultipart('image', 'pcb2-3d-bottom.svg', makeEngineeringSvg('PCB2 3D BOTTOM RENDER', 'USB-C 4L 3D Rear View', '#7dd3fc'), 'image/svg+xml');
       const asm0 = await uploadMultipart('image', 'asm-00-exploded.svg', makeEngineeringSvg('Exploded Assembly View', '190 Bodies · 0.0 mm3 Overlap', '#54c7a5'), 'image/svg+xml');
       const asm1 = await uploadMultipart('image', 'asm-01-inserts.svg', makeEngineeringSvg('Step 01 Heat-Set Inserts', 'Inner M3x5 / Outer M3x10', '#f2b01e'), 'image/svg+xml');
       const gerber = await uploadMultipart('file', 'ZXDR_RevD_Gerber.zip', Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]), 'application/zip');
@@ -498,6 +502,8 @@ try {
                 images: [
                   { url: pcbTop.url, side: 'top', title_zh: 'PCB1 主板正面', caption_zh: 'ESP32-S3 与音频主干布线' },
                   { url: pcbBot.url, side: 'bottom', title_zh: 'PCB1 主板背面', caption_zh: '接口插座与去耦电容阵列' },
+                  { url: pcb3dTop.url, side: '3d_top', title_zh: 'PCB2 USB-C 3D 正面渲染', caption_zh: '3D 立体渲染视图（自动置顶展示）' },
+                  { url: pcb3dBot.url, side: '3d_bottom', title_zh: 'PCB2 USB-C 3D 背面渲染', caption_zh: '3D 背面立体视图' },
                 ],
                 fab_files: [
                   { name: 'ZXDR_RevD_Gerber.zip', url: gerber.url, kind: 'gerber' },
@@ -514,7 +520,7 @@ try {
               pin_check: [
                 { group: 'J1-LCD', endpoint: 'J1', pin: '1', signal: 'VDD_3V3', note_zh: '屏幕逻辑供电' },
                 { group: 'J1-LCD', endpoint: 'J1', pin: '2', signal: 'LCD_PCLK', note_zh: '像素时钟' },
-                { group: 'J5-SPK', endpoint: 'J5', pin: '1', signal: 'SPK_OUTP', note_zh: 'NS4150B 功放正端' },
+                { group: 'J5-SPK-LONG-MOBILE-SELECT-OVERFLOW-GUARD-VERIFICATION-GROUP', endpoint: 'J5', pin: '1', signal: 'SPK_OUTP', note_zh: 'NS4150B 功放正端' },
               ],
               qc_gates: [
                 { gate: 'H0', title_zh: '投板签核', criteria_zh: '关闭 P0-2/P0-3/H3 与乐鑫阻抗签核', status: 'design_verified' },
@@ -528,15 +534,20 @@ try {
       ).result;
       assert.equal(created.created, true);
 
-      // 1. Verify home page badges & EasyEDA PCB feature filter
+      // 1. Verify home page badges & EasyEDA PCB + 3D PCB feature filters
       const desktop = await open();
       await desktop.goto(`${BASE}/zh`);
+      await desktop.getByRole('link', { name: /3D PCB 视图/ }).click();
+      await desktop.waitForURL(/feature=pcb_3d/);
+      await desktop.getByText('已显示 1 / 1 个项目').waitFor();
+      await desktop.getByTestId('card-engineering-badges').getByText('3D PCB').waitFor();
       await desktop.getByRole('link', { name: /含嘉立创可打板 PCB/ }).click();
       await desktop.waitForURL(/feature=lceda_pcb/);
       await desktop.getByText('已显示 1 / 1 个项目').waitFor();
       await desktop.getByRole('link', { name: /执行力小达人 ZXDR-V1 Rev D/ }).waitFor();
       assert.equal(await cards(desktop).count(), 1);
       await desktop.getByTestId('card-engineering-badges').getByText('嘉立创 PCB').waitFor();
+      await desktop.getByTestId('card-engineering-badges').getByText('3D PCB').waitFor();
       await desktop.getByTestId('card-engineering-badges').getByText('装配图').waitFor();
       await desktop.getByTestId('card-engineering-badges').getByText('场景图').waitFor();
 
@@ -552,11 +563,26 @@ try {
       await desktop.getByText('可直接打板 (Fab Ready)').waitFor();
       await desktop.getByText('ERC 0 / DRC 0').waitFor();
 
+      // Verify 3D PCB images are automatically sorted first in prominent 3D showcase
+      await desktop.getByTestId('pcb-3d-showcase').waitFor();
+      const renderedSides = await desktop.getByTestId('pcb-image-btn').evaluateAll((els) =>
+        els.map((el) => el.getAttribute('data-pcb-side')),
+      );
+      assert.deepEqual(renderedSides, ['3d_top', '3d_bottom', 'top', 'bottom']);
+
       // PCB layer tab filter
       await desktop.getByTestId('pcb-section').getByRole('button', { name: '背面 Bottom' }).click();
       assert.equal(await desktop.getByTestId('pcb-image-btn').count(), 1);
       await desktop.getByTestId('pcb-section').getByRole('button', { name: /全部图层/ }).click();
-      assert.equal(await desktop.getByTestId('pcb-image-btn').count(), 2);
+      assert.equal(await desktop.getByTestId('pcb-image-btn').count(), 4);
+
+      // Lightbox open on 3D PCB card
+      await desktop.getByTestId('pcb-image-btn').first().click();
+      const pcbLightbox = desktop.getByTestId('image-lightbox');
+      await pcbLightbox.waitFor();
+      await pcbLightbox.getByText('PCB2 USB-C 3D 正面渲染').first().waitFor();
+      await desktop.keyboard.press('Escape');
+      assert.equal(await pcbLightbox.count(), 0);
 
       // Lightbox open, zoom 2x, ArrowRight next image, Escape close + focus restoration
       const sceneBtn = desktop.getByTestId('scene-preview-main-btn');

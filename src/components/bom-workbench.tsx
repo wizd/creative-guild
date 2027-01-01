@@ -175,7 +175,7 @@ export function BomWorkbench({ bom, costEstimate, lang }: Props) {
             value={sideFilter}
             onChange={(e) => setSideFilter(e.target.value)}
             aria-label={t.bomSide}
-            className="min-h-10 rounded-md border border-line bg-page px-3 text-sm text-ink"
+            className="min-h-10 min-w-0 max-w-full rounded-md border border-line bg-page px-3 text-sm text-ink"
           >
             <option value="">{t.bomAllSides}</option>
             {sides.map((s) => (
@@ -190,7 +190,7 @@ export function BomWorkbench({ bom, costEstimate, lang }: Props) {
             value={smtFilter}
             onChange={(e) => setSmtFilter(e.target.value)}
             aria-label={t.bomSmtLib}
-            className="min-h-10 rounded-md border border-line bg-page px-3 text-sm text-ink"
+            className="min-h-10 min-w-0 max-w-full rounded-md border border-line bg-page px-3 text-sm text-ink"
           >
             <option value="">{t.bomAllSmt}</option>
             {smtLibs.map((lib) => (

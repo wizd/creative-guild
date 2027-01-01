@@ -35,6 +35,8 @@ export function GET(request: Request) {
     feature = rawFeature as EngineeringFilter;
   } else if (searchParams.get('has_lceda_pcb') === '1' || searchParams.get('has_lceda_pcb') === 'true') {
     feature = 'lceda_pcb';
+  } else if (searchParams.get('has_pcb_3d') === '1' || searchParams.get('has_pcb_3d') === 'true') {
+    feature = 'pcb_3d';
   } else if (searchParams.get('has_assembly_gallery') === '1' || searchParams.get('has_assembly_gallery') === 'true') {
     feature = 'assembly_gallery';
   } else if (searchParams.get('has_scene_previews') === '1' || searchParams.get('has_scene_previews') === 'true') {

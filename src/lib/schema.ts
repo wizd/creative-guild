@@ -393,7 +393,7 @@ export const getProjectInput = z.strictObject({ project: ref });
 export const listProjectsInput = z.strictObject({
   category: z.enum(CATEGORIES).optional(),
   query: text(200).optional().describe('Matches titles and descriptions in both languages'),
-  feature: z.enum(ENGINEERING_FILTERS).optional().describe('Filter by engineering capability: lceda_pcb, assembly_gallery, or scene_previews'),
+  feature: z.enum(ENGINEERING_FILTERS).optional().describe('Filter by engineering capability: lceda_pcb, pcb_3d, assembly_gallery, or scene_previews'),
   limit: z.number().int().min(1).max(100).default(24),
   offset: z.number().int().min(0).default(0),
   sort: z.enum(SORT_OPTIONS).default('newest'),
@@ -463,6 +463,7 @@ export type Project = {
   license: string;
   engineering_spec: EngineeringSpec | null;
   has_lceda_pcb: boolean;
+  has_pcb_3d: boolean;
   has_assembly_gallery: boolean;
   has_scene_previews: boolean;
 };

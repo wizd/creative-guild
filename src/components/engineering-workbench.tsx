@@ -1,11 +1,14 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import type {
-  EngineeringSpec,
-  PcbImageSide,
-  PcbMetricStatus,
-  QcGateStatus,
+import {
+  isPcb3dImage,
+  sortPcbImages,
+  sortPcbSides,
+  type EngineeringSpec,
+  type PcbImageSide,
+  type PcbMetricStatus,
+  type QcGateStatus,
 } from '@/lib/engineering.ts';
 import { getDict, type Lang } from '@/lib/i18n.ts';
 import { ImageLightbox, type LightboxImage } from './image-lightbox.tsx';
@@ -52,9 +55,9 @@ export function EngineeringWorkbench({ spec, lang }: Props) {
   const scenePreviews = spec.scene_previews ?? [];
   const [activeSceneIdx, setActiveSceneIdx] = useState(0);
 
-  // PCB layer filter
+  // PCB layer filter (sorted so 3d_top / 3d_bottom always come first)
   const pcb = spec.pcb;
-  const pcbImages = pcb?.images ?? [];
+  const pcbImages = useMemo(() => sortPcbImages(pcb?.images ?? []), [pcb?.images]);
   const [pcbSideFilter, setPcbSideFilter] = useState<PcbImageSide | 'all'>('all');
 
   // Assembly gallery sorted by step (0 exploded view first, then 1..N)
@@ -103,13 +106,16 @@ export function EngineeringWorkbench({ spec, lang }: Props) {
     for (const img of pcbImages) {
       if (img.side) set.add(img.side);
     }
-    return [...set];
+    return sortPcbSides([...set]);
   }, [pcbImages]);
 
   const filteredPcbImages = useMemo(
     () => (pcbSideFilter === 'all' ? pcbImages : pcbImages.filter((i) => i.side === pcbSideFilter)),
     [pcbImages, pcbSideFilter],
   );
+
+  const pcb3dImages = useMemo(() => filteredPcbImages.filter((img) => isPcb3dImage(img)), [filteredPcbImages]);
+  const pcbOtherImages = useMemo(() => filteredPcbImages.filter((img) => !isPcb3dImage(img)), [filteredPcbImages]);
 
   const pcbLightboxList = useMemo<LightboxImage[]>(
     () =>
@@ -417,39 +423,108 @@ export function EngineeringWorkbench({ spec, lang }: Props) {
                   )}
                 </div>
 
-                <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredPcbImages.map((img, idx) => {
-                    const title = pickText(lang, img.title_zh, img.title_en);
-                    const caption = pickText(lang, img.caption_zh, img.caption_en);
-                    return (
-                      <figure key={`${img.url}-${idx}`} className="overflow-hidden rounded-lg border border-line bg-page/50">
-                        <button
-                          type="button"
-                          data-testid="pcb-image-btn"
-                          aria-label={`${t.openLightbox}: ${title}`}
-                          onClick={(e) => openGallery(pcbLightboxList, idx, e.currentTarget)}
-                          className="group relative block w-full bg-black/5 text-left dark:bg-black/30"
-                        >
-                          <img
-                            src={img.url}
-                            alt={title}
-                            loading="lazy"
-                            className="aspect-video w-full object-contain"
-                          />
-                          {img.side && (
-                            <span className="absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-xs font-medium text-white">
-                              {t.pcbSide[img.side]}
-                            </span>
-                          )}
-                        </button>
-                        <figcaption className="p-3">
-                          <div className="text-sm font-medium text-ink wrap-anywhere">{title}</div>
-                          {caption && <p className="mt-1 text-xs text-soft wrap-anywhere">{caption}</p>}
-                        </figcaption>
-                      </figure>
-                    );
-                  })}
-                </div>
+                {pcb3dImages.length > 0 && (
+                  <div className="mt-3" data-testid="pcb-3d-showcase">
+                    {pcbOtherImages.length > 0 && (
+                      <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink">
+                        <span className="inline-flex items-center rounded border border-sky-600/35 bg-sky-500/12 px-2 py-0.5 font-mono text-xs font-semibold text-sky-800 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-200">
+                          {t.badge.pcb_3d}
+                        </span>
+                        <span>{t.pcb3dShowcaseTitle}</span>
+                      </h4>
+                    )}
+                    <div className="grid gap-4 sm:grid-cols-2" data-testid="pcb-3d-grid">
+                      {pcb3dImages.map((img, idx) => {
+                        const title = pickText(lang, img.title_zh, img.title_en);
+                        const caption = pickText(lang, img.caption_zh, img.caption_en);
+                        return (
+                          <figure
+                            key={`${img.url}-${idx}`}
+                            className="overflow-hidden rounded-lg border border-sky-600/30 bg-sheet shadow-xs dark:border-sky-400/30"
+                          >
+                            <button
+                              type="button"
+                              data-testid="pcb-image-btn"
+                              data-pcb-3d="true"
+                              data-pcb-side={img.side ?? ''}
+                              aria-label={`${t.openLightbox}: ${title}`}
+                              onClick={(e) => openGallery(pcbLightboxList, idx, e.currentTarget)}
+                              className="group relative block w-full bg-[#eef1f0] text-left dark:bg-[#162622]"
+                            >
+                              <img
+                                src={img.url}
+                                alt={title}
+                                loading="lazy"
+                                className="aspect-[16/10] w-full object-contain p-2 transition-transform duration-200 group-hover:scale-[1.015]"
+                              />
+                              <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
+                                <span className="rounded bg-sky-700 px-2 py-0.5 font-mono text-xs font-semibold tracking-wide text-white shadow-xs dark:bg-sky-500 dark:text-slate-950">
+                                  {t.badge.pcb_3d}
+                                </span>
+                                {img.side && (
+                                  <span className="rounded bg-black/75 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-xs">
+                                    {t.pcbSide[img.side]}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="absolute right-2.5 bottom-2.5 rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-xs transition-colors group-hover:bg-black/85">
+                                {t.openLightbox} ⤢
+                              </span>
+                            </button>
+                            <figcaption className="border-t border-line/70 p-3.5">
+                              <div className="text-sm font-semibold text-ink wrap-anywhere">{title}</div>
+                              {caption && <p className="mt-1 text-xs text-soft wrap-anywhere">{caption}</p>}
+                            </figcaption>
+                          </figure>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {pcbOtherImages.length > 0 && (
+                  <div className={pcb3dImages.length > 0 ? 'mt-5' : 'mt-3'}>
+                    {pcb3dImages.length > 0 && (
+                      <h4 className="mb-2 text-sm font-semibold text-soft">{t.pcb2dArtworkTitle}</h4>
+                    )}
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="pcb-2d-grid">
+                      {pcbOtherImages.map((img, idx) => {
+                        const title = pickText(lang, img.title_zh, img.title_en);
+                        const caption = pickText(lang, img.caption_zh, img.caption_en);
+                        const lightboxIdx = pcb3dImages.length + idx;
+                        return (
+                          <figure key={`${img.url}-${idx}`} className="overflow-hidden rounded-lg border border-line bg-page/50">
+                            <button
+                              type="button"
+                              data-testid="pcb-image-btn"
+                              data-pcb-3d="false"
+                              data-pcb-side={img.side ?? ''}
+                              aria-label={`${t.openLightbox}: ${title}`}
+                              onClick={(e) => openGallery(pcbLightboxList, lightboxIdx, e.currentTarget)}
+                              className="group relative block w-full bg-black/5 text-left dark:bg-black/30"
+                            >
+                              <img
+                                src={img.url}
+                                alt={title}
+                                loading="lazy"
+                                className="aspect-video w-full object-contain"
+                              />
+                              {img.side && (
+                                <span className="absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-xs font-medium text-white">
+                                  {t.pcbSide[img.side]}
+                                </span>
+                              )}
+                            </button>
+                            <figcaption className="p-3">
+                              <div className="text-sm font-medium text-ink wrap-anywhere">{title}</div>
+                              {caption && <p className="mt-1 text-xs text-soft wrap-anywhere">{caption}</p>}
+                            </figcaption>
+                          </figure>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -548,7 +623,7 @@ export function EngineeringWorkbench({ spec, lang }: Props) {
                     value={wiringGroup}
                     onChange={(e) => setWiringGroup(e.target.value)}
                     aria-label={t.wiringGroup}
-                    className="min-h-10 rounded-md border border-line bg-page px-3 text-sm text-ink"
+                    className="min-h-10 min-w-0 max-w-full rounded-md border border-line bg-page px-3 text-sm text-ink"
                   >
                     <option value="">{t.allGroups}</option>
                     {wiringGroups.map((g) => (
@@ -640,7 +715,7 @@ export function EngineeringWorkbench({ spec, lang }: Props) {
                     value={pinGroup}
                     onChange={(e) => setPinGroup(e.target.value)}
                     aria-label={t.pinGroup}
-                    className="min-h-10 rounded-md border border-line bg-page px-3 text-sm text-ink"
+                    className="min-h-10 min-w-0 max-w-full rounded-md border border-line bg-page px-3 text-sm text-ink"
                   >
                     <option value="">{t.allGroups}</option>
                     {pinGroups.map((g) => (

@@ -17,7 +17,9 @@ export function ProjectCard({
 }) {
   const t = getDict(lang);
   const done = project.phases.filter((p) => p.status === 'done').length;
-  const hasBadges = Boolean(project.has_lceda_pcb || project.has_assembly_gallery || project.has_scene_previews);
+  const hasBadges = Boolean(
+    project.has_lceda_pcb || project.has_pcb_3d || project.has_assembly_gallery || project.has_scene_previews,
+  );
 
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-lg border border-line bg-sheet transition-colors focus-within:border-mat hover:border-mat">
@@ -44,6 +46,14 @@ export function ProjectCard({
             {project.has_lceda_pcb && (
               <span className="inline-flex items-center rounded border border-mat/40 bg-mat/12 px-2 py-0.5 text-xs font-semibold text-link">
                 {t.badge.lceda_pcb}
+              </span>
+            )}
+            {project.has_pcb_3d && (
+              <span
+                data-testid="badge-pcb-3d"
+                className="inline-flex items-center rounded border border-sky-600/35 bg-sky-500/12 px-2 py-0.5 text-xs font-semibold text-sky-800 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-200"
+              >
+                {t.badge.pcb_3d}
               </span>
             )}
             {project.has_assembly_gallery && (

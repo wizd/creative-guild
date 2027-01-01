@@ -142,11 +142,13 @@ const zh = {
   featureAll: '全部工程',
   feature: {
     lceda_pcb: '含嘉立创可打板 PCB',
+    pcb_3d: '3D PCB 视图',
     assembly_gallery: '含分步装配图集',
     scene_previews: '含使用场景预览',
   } satisfies Record<EngineeringFilter, string>,
   badge: {
     lceda_pcb: '嘉立创 PCB',
+    pcb_3d: '3D PCB',
     assembly_gallery: '装配图',
     scene_previews: '场景图',
   } satisfies Record<EngineeringFilter, string>,
@@ -183,6 +185,8 @@ const zh = {
     hold: '停检 HOLD',
   } satisfies Record<PcbMetricStatus, string>,
   pcbImagesTitle: 'PCB 实图与图层核验',
+  pcb3dShowcaseTitle: '3D PCB 立体视图',
+  pcb2dArtworkTitle: '2D 铜层、丝印与原理图',
   pcbSideAll: '全部图层',
   pcbSide: {
     top: '正面 Top',
@@ -393,11 +397,13 @@ const en: Dict = {
   featureAll: 'All projects',
   feature: {
     lceda_pcb: 'EasyEDA Fab-Ready PCB',
+    pcb_3d: '3D PCB Views',
     assembly_gallery: 'Assembly Gallery',
     scene_previews: 'Scene Previews',
   },
   badge: {
     lceda_pcb: 'EasyEDA PCB',
+    pcb_3d: '3D PCB',
     assembly_gallery: 'Assembly',
     scene_previews: 'Scenes',
   },
@@ -434,6 +440,8 @@ const en: Dict = {
     hold: 'HOLD',
   },
   pcbImagesTitle: 'PCB Artwork & Layer Views',
+  pcb3dShowcaseTitle: '3D PCB Render Views',
+  pcb2dArtworkTitle: '2D Copper, Silkscreen & Schematic',
   pcbSideAll: 'All views',
   pcbSide: {
     top: 'Top',

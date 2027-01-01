@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import { MAX_IMAGE_BYTES, MAX_MULTIPART_BYTES, resolveAssetFile, saveAsset } from '../src/lib/assets.ts';
 import { authenticateBearer } from '../src/lib/credentials.ts';
 import { openDb } from '../src/lib/db.ts';
+import { computeEngineeringFlags, sortPcbImages, sortPcbSides } from '../src/lib/engineering.ts';
 import { handleRpc } from '../src/lib/mcp.ts';
 import { countByCategory, countByFeature, getProject, listProjects } from '../src/lib/projects.ts';
 import { listProjectsInput } from '../src/lib/schema.ts';
@@ -57,6 +58,7 @@ test('schema migration v1 -> v3 preserves existing projects, adds credentials ta
     assert.equal(project.credential_id, null);
     assert.equal(project.engineering_spec, null);
     assert.equal(project.has_lceda_pcb, false);
+    assert.equal(project.has_pcb_3d, false);
     assert.equal(project.has_assembly_gallery, false);
     assert.equal(project.has_scene_previews, false);
 
@@ -376,7 +378,7 @@ test('MCP engineering_spec CRUD, enhanced BOM fields, lossless upsert merge, and
     assert.equal(filtered.projects[0].engineering_spec, undefined);
 
     const fCounts = countByFeature(db);
-    assert.deepEqual(fCounts, { lceda_pcb: 1, assembly_gallery: 1, scene_previews: 1 });
+    assert.deepEqual(fCounts, { lceda_pcb: 1, pcb_3d: 0, assembly_gallery: 1, scene_previews: 1 });
 
     // Upsert without engineering_spec preserves existing engineering_spec
     const reUpserted = rpc('upsert_project', {
@@ -510,5 +512,142 @@ test('schema migration v3 -> v4 removes all papercraft rows, preserves e-paper a
     reopened.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('has_pcb_3d flag, featureCounts.pcb_3d filter, 3d_top/3d_bottom sorting, and strict fab_ready gate', () => {
+  // 1. Flag computation honors fab_ready === true independently of 3D images
+  assert.deepEqual(
+    computeEngineeringFlags({
+      pcb: {
+        fab_ready: false,
+        images: [{ url: '/assets/images/b1-3d.png', side: '3d_top', title_zh: '3D 正面', title_en: '3D Top' }],
+      },
+    }),
+    { has_lceda_pcb: false, has_pcb_3d: true, has_assembly_gallery: false, has_scene_previews: false },
+  );
+  assert.deepEqual(
+    computeEngineeringFlags({
+      pcb: {
+        fab_ready: true,
+        images: [{ url: '/assets/images/b1-2d.png', side: 'top', title_zh: '2D 正面', title_en: '2D Top' }],
+      },
+    }),
+    { has_lceda_pcb: true, has_pcb_3d: false, has_assembly_gallery: false, has_scene_previews: false },
+  );
+  assert.deepEqual(
+    computeEngineeringFlags({
+      pcb: {
+        fab_ready: true,
+        images: [{ url: '/assets/images/b1-3d-bot.png', side: '3d_bottom', title_zh: '3D 背面', title_en: '3D Bottom' }],
+      },
+    }),
+    { has_lceda_pcb: true, has_pcb_3d: true, has_assembly_gallery: false, has_scene_previews: false },
+  );
+
+  // 2. sortPcbImages always places 3d_top / 3d_bottom before top / bottom / schematic while preserving board pairs
+  const unsorted = [
+    { url: '/assets/images/sch.png', side: 'schematic' as const, title_zh: '原理图', title_en: 'Schematic' },
+    { url: '/assets/images/pcb1-top.jpg', side: 'top' as const, title_zh: 'PCB1 正', title_en: 'PCB1 Top' },
+    { url: '/assets/images/pcb1-bot.jpg', side: 'bottom' as const, title_zh: 'PCB1 反', title_en: 'PCB1 Bottom' },
+    { url: '/assets/images/pcb2-3d-top.png', side: '3d_top' as const, title_zh: 'PCB2 3D 正', title_en: 'PCB2 3D Top' },
+    { url: '/assets/images/pcb2-3d-bot.png', side: '3d_bottom' as const, title_zh: 'PCB2 3D 反', title_en: 'PCB2 3D Bottom' },
+    { url: '/assets/images/pcb3-3d-top.png', side: '3d_top' as const, title_zh: 'PCB3 3D 正', title_en: 'PCB3 3D Top' },
+  ];
+  assert.deepEqual(
+    sortPcbImages(unsorted).map((i) => i.url),
+    [
+      '/assets/images/pcb2-3d-top.png',
+      '/assets/images/pcb2-3d-bot.png',
+      '/assets/images/pcb3-3d-top.png',
+      '/assets/images/pcb1-top.jpg',
+      '/assets/images/pcb1-bot.jpg',
+      '/assets/images/sch.png',
+    ],
+  );
+  assert.deepEqual(
+    sortPcbSides(['schematic', 'bottom', '3d_bottom', 'top', '3d_top']),
+    ['3d_top', '3d_bottom', 'top', 'bottom', 'schematic'],
+  );
+
+  // 3. Database SQL featureCounts.pcb_3d and ?feature=pcb_3d filtering
+  const db = openDb(':memory:');
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-pcb3d-'));
+  try {
+    const rpc = (method: string, params?: unknown) =>
+      handleRpc(
+        { jsonrpc: '2.0', id: 1, method, params },
+        { db, siteUrl: 'https://guild.test', auth: authenticateBearer(db, 'Bearer secret', 'secret'), uploadDir },
+      ) as any;
+
+    // A: fab_ready=true + 3d_top -> both lceda_pcb and pcb_3d
+    rpc('upsert_project', {
+      slug: 'pcb-fab-and-3d',
+      title_en: 'Fab and 3D',
+      category: 'hybrid',
+      engineering_spec: {
+        pcb: {
+          fab_ready: true,
+          images: [
+            { url: '/assets/images/a-top.jpg', side: 'top', title_en: '2D Top' },
+            { url: '/assets/images/a-3d.png', side: '3d_top', title_en: '3D Top' },
+          ],
+        },
+      },
+    });
+
+    // B: fab_ready=false + 3d_bottom -> pcb_3d ONLY (must NOT satisfy lceda_pcb)
+    rpc('upsert_project', {
+      slug: 'pcb-hold-with-3d',
+      title_en: 'Hold with 3D',
+      category: 'electronics',
+      engineering_spec: {
+        pcb: {
+          fab_ready: false,
+          images: [{ url: '/assets/images/b-3d-bot.png', side: '3d_bottom', title_en: '3D Bottom' }],
+        },
+      },
+    });
+
+    // C: fab_ready=true + 2D top only -> lceda_pcb ONLY (must NOT satisfy pcb_3d)
+    rpc('upsert_project', {
+      slug: 'pcb-fab-2d-only',
+      title_en: 'Fab 2D Only',
+      category: 'electronics',
+      engineering_spec: {
+        pcb: {
+          fab_ready: true,
+          images: [{ url: '/assets/images/c-top.jpg', side: 'top', title_en: '2D Top' }],
+        },
+      },
+    });
+
+    // D: no PCB at all
+    rpc('upsert_project', {
+      slug: 'plain-mechanical',
+      title_en: 'Plain Mechanical',
+      category: 'mechanical',
+    });
+
+    assert.deepEqual(countByFeature(db), {
+      lceda_pcb: 2,
+      pcb_3d: 2,
+      assembly_gallery: 0,
+      scene_previews: 0,
+    });
+
+    const only3d = rpc('list_projects', { feature: 'pcb_3d' }).result;
+    assert.equal(only3d.total, 2);
+    assert.deepEqual(only3d.projects.map((p: any) => p.slug).sort(), ['pcb-fab-and-3d', 'pcb-hold-with-3d']);
+    assert.ok(only3d.projects.every((p: any) => p.has_pcb_3d === true));
+    const holdRow = only3d.projects.find((p: any) => p.slug === 'pcb-hold-with-3d');
+    assert.equal(holdRow.has_lceda_pcb, false);
+
+    const onlyFab = rpc('list_projects', { feature: 'lceda_pcb' }).result;
+    assert.equal(onlyFab.total, 2);
+    assert.deepEqual(onlyFab.projects.map((p: any) => p.slug).sort(), ['pcb-fab-2d-only', 'pcb-fab-and-3d']);
+  } finally {
+    db.close();
+    fs.rmSync(uploadDir, { recursive: true, force: true });
   }
 });

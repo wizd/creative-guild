@@ -167,6 +167,15 @@ export default async function ProjectPage({ params }: Props) {
                 {t.badge.lceda_pcb}
               </a>
             )}
+            {project.has_pcb_3d && (
+              <a
+                href="#pcb-design"
+                data-testid="detail-badge-pcb-3d"
+                className="inline-flex items-center rounded-full border border-sky-600/35 bg-sky-500/12 px-3 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-500/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-200"
+              >
+                {t.badge.pcb_3d}
+              </a>
+            )}
             {project.has_assembly_gallery && (
               <a
                 href="#assembly-gallery"
