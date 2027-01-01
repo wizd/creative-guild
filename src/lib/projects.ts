@@ -151,7 +151,9 @@ export function countByCategory(db: Db, query?: string, feature?: EngineeringFil
     .prepare(`SELECT category, count(*) AS n FROM projects ${sql} GROUP BY category`)
     .all(params) as { category: Category; n: number }[];
   const counts = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
-  for (const { category, n } of rows) counts[category] = n;
+  for (const { category, n } of rows) {
+    if (Object.hasOwn(counts, category)) counts[category] = n;
+  }
   return counts;
 }
 

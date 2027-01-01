@@ -8,7 +8,7 @@ import { MAX_IMAGE_BYTES, MAX_MULTIPART_BYTES, resolveAssetFile, saveAsset } fro
 import { authenticateBearer } from '../src/lib/credentials.ts';
 import { openDb } from '../src/lib/db.ts';
 import { handleRpc } from '../src/lib/mcp.ts';
-import { countByFeature, getProject, listProjects } from '../src/lib/projects.ts';
+import { countByCategory, countByFeature, getProject, listProjects } from '../src/lib/projects.ts';
 import { listProjectsInput } from '../src/lib/schema.ts';
 
 test('schema migration v1 -> v3 preserves existing projects, adds credentials table and engineering_spec', () => {
@@ -46,9 +46,9 @@ test('schema migration v1 -> v3 preserves existing projects, adds credentials ta
       .run();
     legacy.close();
 
-    // Open with v3 openDb -> migrates seamlessly
+    // Open with latest openDb -> migrates seamlessly to v4
     const upgraded = openDb(dbFile);
-    assert.equal(upgraded.pragma('user_version', { simple: true }), 3);
+    assert.equal(upgraded.pragma('user_version', { simple: true }), 4);
     const project = getProject(upgraded, 'legacy-item')!;
     assert.equal(project.id, 'id-1');
     assert.equal(project.title_en, 'Legacy Item');
@@ -69,7 +69,7 @@ test('schema migration v1 -> v3 preserves existing projects, adds credentials ta
   }
 });
 
-test('schema migration v2 -> v3 preserves all 114-style projects and credentials with zero data loss', () => {
+test('schema migration v2 -> v4 preserves all non-papercraft projects and credentials with zero data loss', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-mig-v2-'));
   const dbFile = path.join(dir, 'guild.db');
   try {
@@ -122,7 +122,7 @@ test('schema migration v2 -> v3 preserves all 114-style projects and credentials
     v2.close();
 
     const upgraded = openDb(dbFile);
-    assert.equal(upgraded.pragma('user_version', { simple: true }), 3);
+    assert.equal(upgraded.pragma('user_version', { simple: true }), 4);
     const project = getProject(upgraded, 'existing-v2-project')!;
     assert.equal(project.id, 'p-114');
     assert.equal(project.thumbnail, '/assets/thumbs/a.jpg');
@@ -376,5 +376,120 @@ test('MCP engineering_spec CRUD, enhanced BOM fields, lossless upsert merge, and
   } finally {
     db.close();
     fs.rmSync(uploadDir, { recursive: true, force: true });
+  }
+});
+
+test('schema migration v3 -> v4 removes all papercraft rows, preserves e-paper and 6-category projects, and enforces DB triggers', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-mig-v4-'));
+  const dbFile = path.join(dir, 'guild.db');
+  const removedSlugs = [
+    'rocket-launchpad-papercraft',
+    'chinese-dragon-boat-papercraft',
+    'steampunk-airship-papercraft',
+    'mini-garden-cottage-papercraft',
+    'alchemist-library-paper-booknook',
+    'origami-solar-space-telescope',
+    'kyoto-lantern-tea-house-papercraft',
+    'mechanical-owl-automaton-papercraft',
+    'acoustic-passive-phone-amplifier-boombox-papercraft',
+    'geometric-origami-smart-bulb-desk-lamp-shade',
+  ];
+  const keptProjects = [
+    { id: 'keep-1', slug: 'desktop-weather-station-case', category: '3d-print' },
+    { id: 'keep-2', slug: 'pixel-cat-plush', category: 'plush' },
+    { id: 'keep-3', slug: 'esp32-pomodoro-timer', category: 'electronics' },
+    { id: 'keep-4', slug: 'wooden-marble-run-track', category: 'mechanical' },
+    { id: 'keep-5', slug: 'literary-quote-epaper-desk-clock', category: 'hybrid' },
+    { id: 'keep-6', slug: 'ai-voice-canvas-epaper-frame', category: 'online-service' },
+  ];
+  try {
+    const v3 = new Database(dbFile);
+    v3.exec(`
+      CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        title_zh TEXT NOT NULL,
+        title_en TEXT NOT NULL,
+        description_zh TEXT NOT NULL,
+        description_en TEXT NOT NULL,
+        category TEXT NOT NULL,
+        phases TEXT NOT NULL CHECK (json_valid(phases)),
+        bom TEXT NOT NULL CHECK (json_valid(bom)),
+        cost_estimate REAL NOT NULL,
+        difficulty INTEGER NOT NULL CHECK (difficulty BETWEEN 1 AND 5),
+        github_url TEXT,
+        thumbnail TEXT,
+        created_at TEXT NOT NULL,
+        forked_from TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        forked_phase TEXT,
+        author_name TEXT,
+        credential_id TEXT,
+        license TEXT NOT NULL DEFAULT 'MIT',
+        updated_at TEXT,
+        engineering_spec TEXT CHECK (engineering_spec IS NULL OR json_valid(engineering_spec))
+      );
+      CREATE TABLE credentials (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        author_url TEXT,
+        role TEXT NOT NULL CHECK (role IN ('admin', 'publisher')),
+        token_prefix TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT,
+        revoked_at TEXT
+      );
+      PRAGMA user_version = 3;
+    `);
+    const ins = v3.prepare(
+      `INSERT INTO projects (id, slug, title_zh, title_en, description_zh, description_en, category, phases, bom, cost_estimate, difficulty, created_at)
+       VALUES (?, ?, '标题', 'Title', '描述', 'Desc', ?, '[]', '[]', 10, 2, '2026-12-31T00:00:00.000Z')`,
+    );
+    removedSlugs.forEach((slug, idx) => ins.run(`rm-${idx}`, slug, 'papercraft'));
+    keptProjects.forEach((p) => ins.run(p.id, p.slug, p.category));
+    v3.close();
+
+    // First migration run v3 -> v4
+    const db = openDb(dbFile);
+    assert.equal(db.pragma('user_version', { simple: true }), 4);
+    assert.equal(listProjects(db, listProjectsInput.parse({ limit: 100 })).total, keptProjects.length);
+    for (const slug of removedSlugs) {
+      assert.equal(getProject(db, slug), null, `${slug} must be removed by v4 migration`);
+    }
+    for (const p of keptProjects) {
+      assert.ok(getProject(db, p.slug), `${p.slug} must be preserved`);
+    }
+
+    const counts = countByCategory(db);
+    assert.deepEqual(counts, {
+      '3d-print': 1,
+      plush: 1,
+      electronics: 1,
+      mechanical: 1,
+      hybrid: 1,
+      'online-service': 1,
+    });
+    assert.equal('papercraft' in counts, false);
+
+    // DB triggers block direct SQL INSERT/UPDATE of papercraft or invalid categories
+    assert.throws(() => {
+      db.prepare(
+        `INSERT INTO projects (id, slug, title_zh, title_en, description_zh, description_en, category, phases, bom, cost_estimate, difficulty, created_at)
+         VALUES ('bad-1', 'bad-paper', '标题', 'Title', '描述', 'Desc', 'papercraft', '[]', '[]', 10, 2, '2027-01-01T00:00:00.000Z')`,
+      ).run();
+    }, /Invalid category/);
+    assert.throws(() => {
+      db.prepare("UPDATE projects SET category = 'papercraft' WHERE id = 'keep-1'").run();
+    }, /Invalid category/);
+    db.close();
+
+    // Re-opening is idempotent
+    const reopened = openDb(dbFile);
+    assert.equal(reopened.pragma('user_version', { simple: true }), 4);
+    assert.equal(listProjects(reopened, listProjectsInput.parse({ limit: 100 })).total, keptProjects.length);
+    reopened.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

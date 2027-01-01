@@ -131,7 +131,6 @@ const zh = {
   category: {
     '3d-print': '3D 打印',
     plush: '毛绒',
-    papercraft: '纸模',
     electronics: '电子',
     mechanical: '机械',
     hybrid: '组合',
@@ -383,7 +382,6 @@ const en: Dict = {
   category: {
     '3d-print': '3D printing',
     plush: 'Plush',
-    papercraft: 'Papercraft',
     electronics: 'Electronics',
     mechanical: 'Mechanical',
     hybrid: 'Hybrid',

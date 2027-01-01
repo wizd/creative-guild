@@ -15,7 +15,15 @@ import {
   slugify,
 } from '../src/lib/projects.ts';
 import { createLimiter } from '../src/lib/rate-limit.ts';
-import { createProjectInput, forkProjectInput, importRecord, listProjectsInput } from '../src/lib/schema.ts';
+import {
+  CATEGORIES,
+  createProjectInput,
+  forkProjectInput,
+  importRecord,
+  listProjectsInput,
+  updateProjectInput,
+  upsertProjectInput,
+} from '../src/lib/schema.ts';
 
 const seeds = z.array(importRecord).parse(JSON.parse(fs.readFileSync('data/seed/projects.json', 'utf8')));
 
@@ -97,7 +105,7 @@ test('slugs stay unique', () => {
 
 test('a fork copies work up to the chosen phase and nothing after it', () => {
   const db = seeded();
-  const parent = getProject(db, 'low-poly-paper-lamp')!;
+  const parent = getProject(db, 'one-piece-phone-stand')!;
   const fork = forkProject(db, forkProjectInput.parse({ project: parent.slug, phase: 'prototype', title_zh: '新版' }))!;
   assert.deepEqual(fork.phases.slice(0, 2), parent.phases.slice(0, 2));
   assert.ok(fork.phases.slice(2).every((p) => p.status === 'planned' && !p.summary_zh && !p.assembly.length));
@@ -107,6 +115,18 @@ test('a fork copies work up to the chosen phase and nothing after it', () => {
   assert.equal(fork.title_en, '新版');
   assert.deepEqual(listForks(db, parent.id).map((p) => p.id), [fork.id]);
   assert.deepEqual(getProject(db, parent.id), parent);
+});
+
+test('category whitelist strictly allows only 6 categories and rejects papercraft', () => {
+  assert.deepEqual([...CATEGORIES], ['3d-print', 'plush', 'electronics', 'mechanical', 'hybrid', 'online-service']);
+  assert.equal(createProjectInput.safeParse({ title_en: 'x', category: 'papercraft' }).success, false);
+  assert.equal(upsertProjectInput.safeParse({ slug: 'x', title_en: 'x', category: 'papercraft' }).success, false);
+  assert.equal(updateProjectInput.safeParse({ project: 'x', category: 'papercraft' }).success, false);
+  assert.equal(listProjectsInput.safeParse({ category: 'papercraft' }).success, false);
+  const db = seeded();
+  const counts = countByCategory(db);
+  assert.deepEqual(Object.keys(counts).sort(), ['3d-print', 'electronics', 'hybrid', 'mechanical', 'online-service', 'plush']);
+  assert.equal('papercraft' in counts, false);
 });
 
 test('deleting a parent keeps its forks', () => {

@@ -113,7 +113,7 @@ test('writes need permission, reads and whoami do not', () => {
 
     const viaTool = rpc('tools/call', { name: 'create_project', arguments: { title_en: 'x', category: 'plush' } });
     assert.equal(viaTool.result.isError, true);
-    assert.equal(rpc('list_projects').result.total, 8);
+    assert.equal(rpc('list_projects').result.total, 7);
   } finally {
     env.cleanup();
   }
@@ -309,6 +309,33 @@ test('upload_asset validates magic bytes, stores in uploadDir, and enforces 6 MB
     const bigErr = env.admin.rpc('upload_asset', { kind: 'file', filename: 'huge.md', content_base64: big }).error;
     assert.equal(bigErr.code, RPC.payloadTooLarge);
     assert.match(bigErr.message, /POST \/api\/assets/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('MCP rejects papercraft across create_project, upsert_project, update_project, and list_projects', () => {
+  const env = setup();
+  try {
+    const { rpc } = env.admin;
+    const checks = [
+      rpc('create_project', { title_en: 'Paper House', category: 'papercraft' }),
+      rpc('upsert_project', { slug: 'paper-house', title_en: 'Paper House', category: 'papercraft' }),
+      rpc('update_project', { project: 'round-bear-plush', category: 'papercraft' }),
+      rpc('list_projects', { category: 'papercraft' }),
+    ];
+    for (const res of checks) {
+      assert.equal(res.error.code, RPC.invalidParams);
+      assert.ok(res.error.data.some((issue: any) => issue.path === 'category'));
+    }
+
+    // tools/call also returns isError with -32602
+    const toolRes = rpc('tools/call', {
+      name: 'upsert_project',
+      arguments: { slug: 'paper-house', title_en: 'Paper House', category: 'papercraft' },
+    }).result;
+    assert.equal(toolRes.isError, true);
+    assert.equal(JSON.parse(toolRes.content[0].text).code, RPC.invalidParams);
   } finally {
     env.cleanup();
   }

@@ -2,7 +2,6 @@
 export const CATEGORIES = [
   '3d-print',
   'plush',
-  'papercraft',
   'electronics',
   'mechanical',
   'hybrid',

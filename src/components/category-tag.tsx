@@ -4,7 +4,6 @@ import type { Category } from '@/lib/schema.ts';
 export const CATEGORY_COLOR: Record<Category, string> = {
   '3d-print': '#f26b3a',
   plush: '#e58fa8',
-  papercraft: '#d9bd7c',
   electronics: '#3e8ede',
   mechanical: '#8fa3ad',
   hybrid: '#4fa36b',

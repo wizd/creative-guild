@@ -220,6 +220,7 @@ curl -s https://guild.vcorp.ai/api/assets \
 
 - `GET /api/projects?category=hybrid&feature=lceda_pcb&q=esp32&sort=cost&limit=24&offset=0`
   - 返回 `{ projects, total, counts, featureCounts, limit, offset }`，响应头 `Cache-Control: no-store`。
+  - 合法 `category` 白名单（共 6 大品类）：`3d-print`、`plush`、`electronics`、`mechanical`、`hybrid`、`online-service`；传入非白名单分类时 REST 返回 HTTP `400`，MCP 返回 `-32602` 校验错误。
   - 每条 `project` 包含轻量工程摘要标记：`has_lceda_pcb`、`has_assembly_gallery`、`has_scene_previews`（不含大体积 `engineering_spec` 明细）。
   - `feature` 可选：`lceda_pcb`、`assembly_gallery`、`scene_previews`（亦兼容 `has_lceda_pcb=1` 等布尔参数）。
   - `sort` 可选：`newest`（默认）、`difficulty`、`cost`。

@@ -2,6 +2,7 @@
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { CATEGORIES } from '@/lib/taxonomy.ts';
 import { SearchIcon } from './icons.tsx';
 
 export const GUILD_SEARCH_EVENT = 'guild:search';
@@ -14,7 +15,7 @@ export function SearchInput({ lang, placeholder, submitLabel }: { lang: string; 
   const isHome = pathname === `/${lang}`;
   const [value, setValue] = useState(params.get('q') ?? '');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const category = params.get('category');
+  const category = CATEGORIES.find((c) => c === params.get('category'));
 
   useEffect(() => {
     setValue(params.get('q') ?? '');

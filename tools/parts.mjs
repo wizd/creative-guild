@@ -53,20 +53,6 @@ function roundBear() {
   ];
 }
 
-function crystalLamp() {
-  const source = new THREE.IcosahedronGeometry(60, 1).rotateX(0.55);
-  const p = source.getAttribute('position');
-  const kept = [];
-  for (let i = 0; i < p.count; i += 3) {
-    const z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
-    if (z > -46) for (let k = i; k < i + 3; k++) kept.push(p.getX(k), p.getY(k), p.getZ(k) * 1.15 + 58);
-  }
-  const shell = new THREE.BufferGeometry();
-  shell.setAttribute('position', new THREE.Float32BufferAttribute(kept, 3));
-  shell.computeVertexNormals();
-  return [{ geometry: shell, color: '#f2e2bd', stl: true, edges: 1 }];
-}
-
 function enclosure({ height, vents, color }) {
   const face = roundRect(88, 58, 7);
   face.holes.push(roundRect(40, 22, 1.5, new THREE.Path(), -14, 6));
@@ -166,7 +152,6 @@ function sensorDashboard() {
 export const PARTS = {
   'phone-stand': phoneStand,
   'round-bear': roundBear,
-  'crystal-lamp': crystalLamp,
   'climate-monitor': () => enclosure({ height: 26, vents: 4, color: '#3e8ede' }),
   'co2-monitor': () => enclosure({ height: 36, vents: 5, color: '#e9efec' }),
   'gear-demo': gearDemo,

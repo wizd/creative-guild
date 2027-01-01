@@ -54,8 +54,41 @@ const SCHEMA_V3 = `
   ALTER TABLE projects ADD COLUMN engineering_spec TEXT CHECK (engineering_spec IS NULL OR json_valid(engineering_spec));
 `;
 
+const SCHEMA_V4 = `
+  DELETE FROM projects
+  WHERE category = 'papercraft'
+     OR slug IN (
+       'rocket-launchpad-papercraft',
+       'chinese-dragon-boat-papercraft',
+       'steampunk-airship-papercraft',
+       'mini-garden-cottage-papercraft',
+       'alchemist-library-paper-booknook',
+       'origami-solar-space-telescope',
+       'kyoto-lantern-tea-house-papercraft',
+       'mechanical-owl-automaton-papercraft',
+       'acoustic-passive-phone-amplifier-boombox-papercraft',
+       'geometric-origami-smart-bulb-desk-lamp-shade'
+     );
+
+  CREATE TRIGGER IF NOT EXISTS projects_category_insert_check
+  BEFORE INSERT ON projects
+  FOR EACH ROW
+  WHEN NEW.category NOT IN ('3d-print', 'plush', 'electronics', 'mechanical', 'hybrid', 'online-service')
+  BEGIN
+    SELECT RAISE(ABORT, 'Invalid category');
+  END;
+
+  CREATE TRIGGER IF NOT EXISTS projects_category_update_check
+  BEFORE UPDATE OF category ON projects
+  FOR EACH ROW
+  WHEN NEW.category NOT IN ('3d-print', 'plush', 'electronics', 'mechanical', 'hybrid', 'online-service')
+  BEGIN
+    SELECT RAISE(ABORT, 'Invalid category');
+  END;
+`;
+
 /** Each entry upgrades the schema by one user_version. Append; never edit a released entry. */
-const MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
+const MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4];
 
 export type Db = Database.Database;
 

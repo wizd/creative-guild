@@ -134,7 +134,7 @@ try {
     apiList.projects[0];
   const secondaryProject =
     apiList.projects.find((p) => p.slug === 'hand-crank-gear-demo') ||
-    apiList.projects.find((p) => p.slug === 'acoustic-passive-phone-amplifier-boombox-papercraft') ||
+    apiList.projects.find((p) => p.slug === 'wooden-marble-run-track') ||
     apiList.projects.find((p) => p.slug !== sampleProject.slug && p.phases?.some((ph) => ph.model_url)) ||
     sampleProject;
   const searchTerm = readOnly ? sampleProject.title_zh.slice(0, 2) : '温湿度';
@@ -148,8 +148,11 @@ try {
     await english.context().close();
   });
 
-  await step('home lists projects and every thumbnail loads', async () => {
-    assert.ok((await cards(page).count()) >= 8);
+  await step('home lists projects, exposes exactly 6 categories (no papercraft), and every thumbnail loads', async () => {
+    assert.ok((await cards(page).count()) >= 7);
+    const catNav = page.getByRole('navigation', { name: '按分类筛选' });
+    assert.equal(await catNav.getByRole('link').count(), 7); // 全部 + 6 categories
+    assert.equal(await catNav.getByText(/纸模|Papercraft/i).count(), 0);
     for (const image of await page.locator('main img').all()) await image.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => [...document.querySelectorAll('main img')].every((i) => i.complete && i.naturalWidth));
     await shot(page, '01-home-zh-light');
@@ -178,7 +181,21 @@ try {
     const data = await res.json();
     assert.ok(Array.isArray(data.projects) && data.projects.length > 0);
     assert.ok(data.counts && typeof data.total === 'number');
+    assert.deepEqual(
+      Object.keys(data.counts).sort(),
+      ['3d-print', 'electronics', 'hybrid', 'mechanical', 'online-service', 'plush'],
+    );
+    assert.equal('papercraft' in data.counts, false);
     assert.ok(data.featureCounts && typeof data.featureCounts.lceda_pcb === 'number');
+
+    // Removed papercraft category is rejected on REST API and gracefully falls back on UI pages
+    const badCat = await fetch(`${BASE}/api/projects?category=papercraft`);
+    assert.equal(badCat.status, 400);
+    for (const fallbackUrl of ['/zh?category=papercraft', '/en?category=papercraft']) {
+      const resp = await page.goto(BASE + fallbackUrl);
+      assert.equal(resp.status(), 200, fallbackUrl);
+      assert.equal(await page.locator('nav').getByText(/纸模|Papercraft/i).count(), 0);
+    }
     assert.equal(typeof data.projects[0].has_lceda_pcb, 'boolean');
     assert.equal(typeof data.projects[0].has_assembly_gallery, 'boolean');
     assert.equal(typeof data.projects[0].has_scene_previews, 'boolean');
@@ -245,8 +262,8 @@ try {
     await shot(page, '04-project-en-dark');
   });
 
-  await step('unknown pages answer 404', async () => {
-    for (const url of ['/zh/projects/nope', '/zh/nope/nope', '/fr']) {
+  await step('unknown pages and removed papercraft slugs answer 404', async () => {
+    for (const url of ['/zh/projects/nope', '/zh/nope/nope', '/fr', '/zh/projects/rocket-launchpad-papercraft', '/en/projects/geometric-origami-smart-bulb-desk-lamp-shade']) {
       const response = await page.goto(BASE + url);
       assert.equal(response.status(), 404, url);
     }
@@ -277,8 +294,9 @@ try {
     await phone.context().close();
   });
 
-  await step('MCP reads and whoami work, writes need token, and >10 MB triggers 413', async () => {
-    assert.ok((await rpc('list_projects', {})).result.total >= 8);
+  await step('MCP reads and whoami work, writes need token, papercraft is rejected, and >10 MB triggers 413', async () => {
+    assert.ok((await rpc('list_projects', {})).result.total >= 7);
+    assert.equal((await rpc('list_projects', { category: 'papercraft' })).error.code, -32602);
     assert.equal((await rpc('get_project', { project: sampleProject.slug })).result.project.slug, sampleProject.slug);
     assert.equal((await rpc('whoami', {})).result.authenticated, false);
     assert.equal((await rpc('create_project', { title_en: 'x', category: 'plush' })).error.code, -32001);
@@ -292,24 +310,24 @@ try {
 
   if (!readOnly) {
     await step('forking from a phase creates a new project', async () => {
-      await page.goto(`${BASE}/zh/projects/low-poly-paper-lamp`);
+      await page.goto(`${BASE}/zh/projects/one-piece-phone-stand`);
       await page.getByRole('link', { name: '从此阶段 Fork' }).nth(1).click();
       await page.waitForURL(/fork\?phase=prototype/);
       assert.ok(await page.getByRole('radio', { name: /原型/ }).isChecked());
-      await page.getByLabel('版本名称').fill('月球纸灯');
-      await page.getByLabel('你打算改什么').fill('加上陨石坑浮雕。');
+      await page.getByLabel('版本名称').fill('桌面双角度支架');
+      await page.getByLabel('你打算改什么').fill('加上双角度靠背和理线槽。');
       await page.getByLabel(/GitHub/).fill('https://example.com/x');
       await shot(page, '10-fork-desktop');
       await page.getByRole('button', { name: '创建 Fork' }).click();
       await page.getByRole('alert').filter({ hasText: 'github.com' }).waitFor();
-      assert.equal(await page.getByLabel('版本名称').inputValue(), '月球纸灯');
+      assert.equal(await page.getByLabel('版本名称').inputValue(), '桌面双角度支架');
       assert.ok(await page.getByRole('radio', { name: /原型/ }).isChecked());
-      await page.getByLabel(/GitHub/).fill('https://github.com/example/moon-lamp');
+      await page.getByLabel(/GitHub/).fill('https://github.com/example/dual-stand');
       await page.getByRole('button', { name: '创建 Fork' }).click();
-      await page.getByRole('heading', { level: 1, name: '月球纸灯' }).waitFor();
-      await page.getByRole('link', { name: '低多边形纸灯罩' }).waitFor();
+      await page.getByRole('heading', { level: 1, name: '桌面双角度支架' }).waitFor();
+      await page.getByRole('link', { name: '单件手机支架' }).waitFor();
       assert.equal(await page.getByText('这个阶段还没有内容。').count(), 2);
-      assert.equal(await page.getByRole('link', { name: '在 GitHub 查看' }).getAttribute('href'), 'https://github.com/example/moon-lamp');
+      assert.equal(await page.getByRole('link', { name: '在 GitHub 查看' }).getAttribute('href'), 'https://github.com/example/dual-stand');
     });
 
     await step('publisher credential, /agents whoami UI, multipart + MCP asset upload, GLB preview, and dynamic refresh', async () => {
@@ -365,7 +383,7 @@ try {
             title_zh: '动态 GLB 三棱锥',
             title_en: 'Dynamic GLB Prism',
             description_zh: '通过 MCP 动态发布并附带 GLB 预览。',
-            category: 'papercraft',
+            category: '3d-print',
             license: 'CC-BY-4.0',
             thumbnail: thumbRes.url,
             phases: [{ key: 'design', status: 'done', summary_zh: 'GLB 模型已上传', model_url: modelAsset.url }],
