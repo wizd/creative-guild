@@ -2,18 +2,27 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDict, type Lang } from '@/lib/i18n.ts';
-import type { Project } from '@/lib/schema.ts';
-import { CATEGORIES, SORT_OPTIONS, type Category, type SortOption } from '@/lib/taxonomy.ts';
+import type { ProjectListItem } from '@/lib/schema.ts';
+import {
+  CATEGORIES,
+  ENGINEERING_FILTERS,
+  SORT_OPTIONS,
+  type Category,
+  type EngineeringFilter,
+  type SortOption,
+} from '@/lib/taxonomy.ts';
 import { CategoryDot } from './category-tag.tsx';
 import { ProjectCard } from './project-card.tsx';
 import { GUILD_SEARCH_EVENT, GUILD_SYNC_SEARCH_EVENT } from './search-input.tsx';
 
 type Props = {
   lang: Lang;
-  initialProjects: Project[];
+  initialProjects: ProjectListItem[];
   initialTotal: number;
   initialCounts: Record<Category, number>;
+  initialFeatureCounts: Record<EngineeringFilter, number>;
   initialCategory?: Category;
+  initialFeature?: EngineeringFilter;
   initialQuery?: string;
   initialSort: SortOption;
   initialOffset: number;
@@ -21,17 +30,22 @@ type Props = {
 };
 
 type ApiResponse = {
-  projects: Project[];
+  projects: ProjectListItem[];
   total: number;
   counts: Record<Category, number>;
+  featureCounts: Record<EngineeringFilter, number>;
   limit: number;
   offset: number;
 };
 
-function buildPageHref(lang: Lang, state: { category?: Category; query?: string; sort?: SortOption; page?: number }) {
+function buildPageHref(
+  lang: Lang,
+  state: { category?: Category; feature?: EngineeringFilter; query?: string; sort?: SortOption; page?: number },
+) {
   const next = new URLSearchParams();
   if (state.query) next.set('q', state.query);
   if (state.category) next.set('category', state.category);
+  if (state.feature) next.set('feature', state.feature);
   if (state.sort && state.sort !== 'newest') next.set('sort', state.sort);
   if (state.page && state.page > 1) next.set('page', String(state.page));
   return next.size ? `/${lang}?${next}` : `/${lang}`;
@@ -60,17 +74,21 @@ export function ProjectBrowser({
   initialProjects,
   initialTotal,
   initialCounts,
+  initialFeatureCounts,
   initialCategory,
+  initialFeature,
   initialQuery,
   initialSort,
   initialOffset,
   pageSize,
 }: Props) {
   const t = getDict(lang);
-  const [projects, setProjects] = useState<Project[]>(initialProjects);
+  const [projects, setProjects] = useState<ProjectListItem[]>(initialProjects);
   const [total, setTotal] = useState<number>(initialTotal);
   const [counts, setCounts] = useState<Record<Category, number>>(initialCounts);
+  const [featureCounts, setFeatureCounts] = useState<Record<EngineeringFilter, number>>(initialFeatureCounts);
   const [category, setCategory] = useState<Category | undefined>(initialCategory);
+  const [feature, setFeature] = useState<EngineeringFilter | undefined>(initialFeature);
   const [query, setQuery] = useState<string>(initialQuery ?? '');
   const [sort, setSort] = useState<SortOption>(initialSort);
   const [offset, setOffset] = useState<number>(initialOffset);
@@ -79,11 +97,14 @@ export function ProjectBrowser({
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const stateRef = useRef({ category, query, sort, offset });
-  stateRef.current = { category, query, sort, offset };
+  const stateRef = useRef({ category, feature, query, sort, offset });
+  stateRef.current = { category, feature, query, sort, offset };
 
   const syncUrl = useCallback(
-    (next: { category?: Category; query?: string; sort: SortOption; page?: number }, mode: 'push' | 'replace' = 'push') => {
+    (
+      next: { category?: Category; feature?: EngineeringFilter; query?: string; sort: SortOption; page?: number },
+      mode: 'push' | 'replace' = 'push',
+    ) => {
       const url = buildPageHref(lang, next);
       if (mode === 'push') {
         window.history.pushState(null, '', url);
@@ -96,7 +117,7 @@ export function ProjectBrowser({
 
   const fetchProjects = useCallback(
     async (
-      next: { category?: Category; query: string; sort: SortOption; offset: number },
+      next: { category?: Category; feature?: EngineeringFilter; query: string; sort: SortOption; offset: number },
       options: { append?: boolean; updateHistory?: 'push' | 'replace' | false } = {},
     ) => {
       abortRef.current?.abort();
@@ -112,14 +133,22 @@ export function ProjectBrowser({
       setError(null);
 
       const trimmed = next.query.trim().slice(0, 200);
-      stateRef.current = { category: next.category, query: trimmed, sort: next.sort, offset: append ? stateRef.current.offset : next.offset };
+      stateRef.current = {
+        category: next.category,
+        feature: next.feature,
+        query: trimmed,
+        sort: next.sort,
+        offset: append ? stateRef.current.offset : next.offset,
+      };
       setCategory(next.category);
+      setFeature(next.feature);
       setQuery(trimmed);
       setSort(next.sort);
       if (!append) setOffset(next.offset);
 
       const apiParams = new URLSearchParams();
       if (next.category) apiParams.set('category', next.category);
+      if (next.feature) apiParams.set('feature', next.feature);
       if (trimmed) apiParams.set('q', trimmed);
       apiParams.set('sort', next.sort);
       apiParams.set('limit', String(pageSize));
@@ -127,7 +156,10 @@ export function ProjectBrowser({
 
       if (options.updateHistory) {
         const page = next.offset > 0 && !append ? Math.floor(next.offset / pageSize) + 1 : undefined;
-        syncUrl({ category: next.category, query: trimmed || undefined, sort: next.sort, page }, options.updateHistory);
+        syncUrl(
+          { category: next.category, feature: next.feature, query: trimmed || undefined, sort: next.sort, page },
+          options.updateHistory,
+        );
       }
 
       try {
@@ -138,6 +170,7 @@ export function ProjectBrowser({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as ApiResponse;
         setCounts(data.counts);
+        if (data.featureCounts) setFeatureCounts(data.featureCounts);
         setTotal(data.total);
         if (!append) setOffset(data.offset);
         setProjects((prev) => {
@@ -164,7 +197,7 @@ export function ProjectBrowser({
       const q = (event as CustomEvent<{ q: string }>).detail?.q ?? '';
       const cur = stateRef.current;
       void fetchProjects(
-        { category: cur.category, query: q, sort: cur.sort, offset: 0 },
+        { category: cur.category, feature: cur.feature, query: q, sort: cur.sort, offset: 0 },
         { updateHistory: 'replace' },
       );
     };
@@ -178,10 +211,14 @@ export function ProjectBrowser({
       const params = new URLSearchParams(window.location.search);
       const q = params.get('q')?.trim().slice(0, 200) ?? '';
       const cat = CATEGORIES.find((c) => c === params.get('category'));
+      const feat = ENGINEERING_FILTERS.find((f) => f === params.get('feature'));
       const srt = SORT_OPTIONS.find((s) => s === params.get('sort')) ?? 'newest';
       const page = Math.max(1, Math.trunc(Number(params.get('page'))) || 1);
       window.dispatchEvent(new CustomEvent(GUILD_SYNC_SEARCH_EVENT, { detail: { q } }));
-      void fetchProjects({ category: cat, query: q, sort: srt, offset: (page - 1) * pageSize }, { updateHistory: false });
+      void fetchProjects(
+        { category: cat, feature: feat, query: q, sort: srt, offset: (page - 1) * pageSize },
+        { updateHistory: false },
+      );
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -192,37 +229,62 @@ export function ProjectBrowser({
   const allCount = Object.values(counts).reduce((a, b) => a + b, 0);
   const shownEnd = offset + projects.length;
   const hasMore = shownEnd < total;
+  const anyFeatureCount = Object.values(featureCounts).some((n) => n > 0) || Boolean(feature);
 
   const selectCategory = (target?: Category) => {
     const cur = stateRef.current;
-    void fetchProjects({ category: target, query: cur.query, sort: cur.sort, offset: 0 }, { updateHistory: 'push' });
+    void fetchProjects(
+      { category: target, feature: cur.feature, query: cur.query, sort: cur.sort, offset: 0 },
+      { updateHistory: 'push' },
+    );
+  };
+
+  const selectFeature = (target?: EngineeringFilter) => {
+    const cur = stateRef.current;
+    const nextFeature = cur.feature === target ? undefined : target;
+    void fetchProjects(
+      { category: cur.category, feature: nextFeature, query: cur.query, sort: cur.sort, offset: 0 },
+      { updateHistory: 'push' },
+    );
   };
 
   const selectSort = (nextSort: SortOption) => {
     const cur = stateRef.current;
-    void fetchProjects({ category: cur.category, query: cur.query, sort: nextSort, offset: 0 }, { updateHistory: 'replace' });
+    void fetchProjects(
+      { category: cur.category, feature: cur.feature, query: cur.query, sort: nextSort, offset: 0 },
+      { updateHistory: 'replace' },
+    );
   };
 
   const clearAll = () => {
     window.dispatchEvent(new CustomEvent(GUILD_SYNC_SEARCH_EVENT, { detail: { q: '' } }));
-    void fetchProjects({ category: undefined, query: '', sort: 'newest', offset: 0 }, { updateHistory: 'push' });
+    void fetchProjects(
+      { category: undefined, feature: undefined, query: '', sort: 'newest', offset: 0 },
+      { updateHistory: 'push' },
+    );
   };
 
   const refresh = () => {
     const cur = stateRef.current;
-    void fetchProjects({ category: cur.category, query: cur.query, sort: cur.sort, offset: 0 }, { updateHistory: false });
+    void fetchProjects(
+      { category: cur.category, feature: cur.feature, query: cur.query, sort: cur.sort, offset: 0 },
+      { updateHistory: false },
+    );
   };
 
   const loadMore = () => {
     if (loadingMore || !hasMore) return;
     const cur = stateRef.current;
-    void fetchProjects({ category: cur.category, query: cur.query, sort: cur.sort, offset: shownEnd }, { append: true, updateHistory: false });
+    void fetchProjects(
+      { category: cur.category, feature: cur.feature, query: cur.query, sort: cur.sort, offset: shownEnd },
+      { append: true, updateHistory: false },
+    );
   };
 
   const chip = (label: string, count: number, target?: Category) => (
     <li key={target ?? 'all'} className="shrink-0">
       <a
-        href={buildPageHref(lang, { category: target, query: query || undefined, sort })}
+        href={buildPageHref(lang, { category: target, feature, query: query || undefined, sort })}
         aria-current={category === target ? 'true' : undefined}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -248,6 +310,37 @@ export function ProjectBrowser({
           {CATEGORIES.map((c) => chip(t.category[c], counts[c] ?? 0, c))}
         </ul>
       </nav>
+
+      {anyFeatureCount && (
+        <nav aria-label={t.featureFilterNav} className="-mx-4 mt-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+          <ul className="flex gap-2 sm:flex-wrap">
+            {ENGINEERING_FILTERS.map((f) => {
+              const active = feature === f;
+              return (
+                <li key={f} className="shrink-0">
+                  <a
+                    href={buildPageHref(lang, { category, feature: active ? undefined : f, query: query || undefined, sort })}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                      e.preventDefault();
+                      selectFeature(f);
+                    }}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium whitespace-nowrap transition-colors ${
+                      active
+                        ? 'border-mat bg-mat text-on-mat'
+                        : 'border-line bg-sheet text-ink hover:border-mat hover:text-link'
+                    }`}
+                  >
+                    {t.feature[f]}
+                    <span className="text-xs tabular-nums opacity-75">{featureCounts[f] ?? 0}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-soft tabular-nums" role="status" aria-live="polite">

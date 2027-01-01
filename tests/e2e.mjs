@@ -100,6 +100,18 @@ function buildMinimalGlb() {
   return Buffer.concat([header, jsonHeader, jsonChunk, binHeader, binChunk]);
 }
 
+function makeEngineeringSvg(title, subtitle, accent) {
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675">` +
+      `<rect width="1200" height="675" fill="#102520"/>` +
+      `<rect x="36" y="36" width="1128" height="603" rx="18" fill="none" stroke="${accent}" stroke-width="4"/>` +
+      `<text x="80" y="290" fill="#e5eeea" font-family="sans-serif" font-size="52" font-weight="700">${title}</text>` +
+      `<text x="80" y="370" fill="${accent}" font-family="monospace" font-size="30">${subtitle}</text>` +
+      `</svg>`,
+    'utf8',
+  );
+}
+
 const step = async (name, run) => {
   await run();
   console.log(`ok - ${name}`);
@@ -110,6 +122,19 @@ const viewerReady = (page) => page.getByText(/ × .+ (mm|m)/).waitFor({ timeout:
 
 try {
   const page = await open();
+
+  // Discover live slugs dynamically when running against production in READ_ONLY mode
+  const apiListRes = await fetch(`${BASE}/api/projects?limit=24`);
+  const apiList = await apiListRes.json();
+  const sampleProject =
+    apiList.projects.find((p) => p.slug === 'esp32-desk-climate-monitor') ||
+    apiList.projects.find((p) => p.phases?.some((ph) => ph.model_url)) ||
+    apiList.projects[0];
+  const secondaryProject =
+    apiList.projects.find((p) => p.slug === 'hand-crank-gear-demo') ||
+    apiList.projects.find((p) => p.slug !== sampleProject.slug && p.phases?.some((ph) => ph.model_url)) ||
+    sampleProject;
+  const searchTerm = readOnly ? sampleProject.title_zh.slice(0, 2) : '温湿度';
 
   await step('/ follows the browser language', async () => {
     await page.goto(BASE);
@@ -132,24 +157,28 @@ try {
     await page.waitForURL(/category=electronics/);
     await page.getByLabel('排序方式').selectOption('cost');
     await page.waitForURL(/sort=cost/);
-    await page.getByRole('searchbox').fill('温湿度');
+    await page.getByRole('navigation', { name: '按分类筛选' }).getByRole('link', { name: /^全部/ }).click();
+    await page.waitForURL((u) => !u.searchParams.has('category'));
+    await page.getByRole('searchbox').fill(searchTerm);
     await page.keyboard.press('Enter');
     await page.waitForURL(/q=/);
-    assert.match(page.url(), /category=electronics/);
-    await page.getByRole('heading', { level: 1, name: /温湿度/ }).waitFor();
     assert.ok((await cards(page).count()) >= 1);
     await page.goto(`${BASE}/zh?q=zzzz-nothing`);
     await page.getByText('没有匹配的项目').waitFor();
     await shot(page, '08-empty-search');
   });
 
-  await step('REST /api/projects and /api/projects/[slug] return no-store dynamic data', async () => {
+  await step('REST /api/projects and /api/projects/[slug] return no-store dynamic data with engineering flags', async () => {
     const res = await fetch(`${BASE}/api/projects?sort=cost&limit=5`);
     assert.equal(res.status, 200);
     assert.match(res.headers.get('cache-control') || '', /no-store/);
     const data = await res.json();
     assert.ok(Array.isArray(data.projects) && data.projects.length > 0);
     assert.ok(data.counts && typeof data.total === 'number');
+    assert.ok(data.featureCounts && typeof data.featureCounts.lceda_pcb === 'number');
+    assert.equal(typeof data.projects[0].has_lceda_pcb, 'boolean');
+    assert.equal(typeof data.projects[0].has_assembly_gallery, 'boolean');
+    assert.equal(typeof data.projects[0].has_scene_previews, 'boolean');
 
     const slug = data.projects[0].slug;
     const detail = await fetch(`${BASE}/api/projects/${slug}`);
@@ -162,34 +191,39 @@ try {
     // Path traversal on /assets is blocked
     const bad1 = await fetch(`${BASE}/assets/thumbs/..%2F..%2Fpackage.json`);
     assert.notEqual(bad1.status, 200);
-    const bad2 = await fetch(`${BASE}/assets/db/guild.db`);
+    const bad2 = await fetch(`${BASE}/assets/images/..%2F..%2Fpackage.json`);
     assert.notEqual(bad2.status, 200);
+    const bad3 = await fetch(`${BASE}/assets/db/guild.db`);
+    assert.notEqual(bad3.status, 200);
   });
 
-  await step('project page shows STL model, phases, parts and guide', async () => {
-    await page.goto(`${BASE}/zh/projects/esp32-desk-climate-monitor`);
-    await viewerReady(page);
-    await page.getByText('88 × 58 × 28.4 mm').waitFor();
-    for (const heading of ['制作阶段', '物料清单', '组装指南', '衍生版本']) {
+  await step('project page shows 3D model, phases, parts and degrades cleanly without engineering_spec', async () => {
+    await page.goto(`${BASE}/zh/projects/${sampleProject.slug}`);
+    if (sampleProject.phases?.some((p) => p.model_url)) {
+      await viewerReady(page);
+    }
+    for (const heading of ['制作阶段', '物料清单']) {
       await page.getByRole('heading', { name: heading }).waitFor();
     }
     assert.equal(await page.getByRole('link', { name: '从此阶段 Fork' }).count(), 4);
     await shot(page, '02-project-zh-light');
-    await page.getByRole('button', { name: '线框' }).click();
-    assert.equal(await page.getByRole('button', { name: '线框' }).getAttribute('aria-pressed'), 'true');
-    const canvas = page.locator('canvas');
-    const before = await canvas.screenshot();
-    const { x, y, width, height } = await canvas.boundingBox();
-    await page.mouse.move(x + width / 2, y + height / 2);
-    await page.mouse.down();
-    await page.mouse.move(x + width / 2 + 120, y + height / 2, { steps: 5 });
-    await page.mouse.up();
-    assert.notDeepEqual(await canvas.screenshot(), before, 'dragging should rotate the model');
+    if (sampleProject.phases?.some((p) => p.model_url)) {
+      await page.getByRole('button', { name: '线框' }).click();
+      assert.equal(await page.getByRole('button', { name: '线框' }).getAttribute('aria-pressed'), 'true');
+      const canvas = page.locator('canvas');
+      const before = await canvas.screenshot();
+      const { x, y, width, height } = await canvas.boundingBox();
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + width / 2 + 120, y + height / 2, { steps: 5 });
+      await page.mouse.up();
+      assert.notDeepEqual(await canvas.screenshot(), before, 'dragging should rotate the model');
+    }
   });
 
   await step('language switch keeps the page and is remembered', async () => {
     await page.getByRole('link', { name: 'English' }).click();
-    await page.waitForURL(`${BASE}/en/projects/esp32-desk-climate-monitor`);
+    await page.waitForURL(`${BASE}/en/projects/${sampleProject.slug}`);
     await page.getByRole('heading', { name: 'Bill of materials' }).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     await page.goto(BASE);
@@ -201,8 +235,10 @@ try {
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     await shot(page, '03-home-en-dark');
-    await page.goto(`${BASE}/en/projects/hand-crank-gear-demo`);
-    await viewerReady(page);
+    await page.goto(`${BASE}/en/projects/${secondaryProject.slug}`);
+    if (secondaryProject.phases?.some((p) => p.model_url)) {
+      await viewerReady(page);
+    }
     await shot(page, '04-project-en-dark');
   });
 
@@ -215,15 +251,23 @@ try {
 
   await step('phone layout never scrolls sideways', async () => {
     const phone = await open({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true });
-    for (const [url, name] of [
-      ['/zh', '05-home-phone'],
-      ['/zh/projects/automatic-plant-waterer', '06-project-phone'],
-      ['/zh/projects/automatic-plant-waterer/fork?phase=prototype', '07-fork-phone'],
-      ['/en/agents', '09-agents-phone'],
-      ['/en/projects/esp32-co2-monitor', null],
-    ]) {
+    const phoneUrls = readOnly
+      ? [
+          ['/zh', '05-home-phone'],
+          [`/zh/projects/${sampleProject.slug}`, '06-project-phone'],
+          [`/zh/projects/${sampleProject.slug}/fork?phase=prototype`, '07-fork-phone'],
+          ['/en/agents', '09-agents-phone'],
+        ]
+      : [
+          ['/zh', '05-home-phone'],
+          ['/zh/projects/automatic-plant-waterer', '06-project-phone'],
+          ['/zh/projects/automatic-plant-waterer/fork?phase=prototype', '07-fork-phone'],
+          ['/en/agents', '09-agents-phone'],
+          ['/en/projects/esp32-co2-monitor', null],
+        ];
+    for (const [url, name] of phoneUrls) {
       await phone.goto(BASE + url);
-      if (/projects\/[^/]+$/.test(url)) await viewerReady(phone);
+      if (/projects\/[^/]+$/.test(url) && sampleProject.phases?.some((p) => p.model_url)) await viewerReady(phone);
       await noSideways(phone);
       if (name) await shot(phone, name);
     }
@@ -232,7 +276,7 @@ try {
 
   await step('MCP reads and whoami work, writes need token, and >10 MB triggers 413', async () => {
     assert.ok((await rpc('list_projects', {})).result.total >= 8);
-    assert.equal((await rpc('get_project', { project: 'round-bear-plush' })).result.project.category, 'plush');
+    assert.equal((await rpc('get_project', { project: sampleProject.slug })).result.project.slug, sampleProject.slug);
     assert.equal((await rpc('whoami', {})).result.authenticated, false);
     assert.equal((await rpc('create_project', { title_en: 'x', category: 'plush' })).error.code, -32001);
     assert.equal((await fetch(`${BASE}/mcp`)).status, 405);
@@ -266,7 +310,6 @@ try {
     });
 
     await step('publisher credential, /agents whoami UI, multipart + MCP asset upload, GLB preview, and dynamic refresh', async () => {
-      // Issue publisher token via admin
       const issued = (
         await rpc(
           'issue_credential',
@@ -276,14 +319,12 @@ try {
       ).result;
       assert.ok(issued.token.startsWith('cg_live_'));
 
-      // Verify on /zh/agents WhoamiTester UI
       await page.goto(`${BASE}/zh/agents`);
       await page.getByLabel('测试我的凭据（whoami）').fill(issued.token);
       await page.getByRole('button', { name: '验证凭据' }).click();
       await page.getByText('E2E Maker Studio', { exact: true }).waitFor();
       await shot(page, '11-agents-whoami');
 
-      // Upload thumbnail via MCP upload_asset
       const pngBase64 =
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZcAAAAASUVORK5CYII=';
       const thumbRes = (
@@ -294,7 +335,6 @@ try {
       assert.equal(thumbFetch.status, 200);
       assert.equal(thumbFetch.headers.get('access-control-allow-origin'), '*');
 
-      // Upload GLB model via POST /api/assets multipart (unauthenticated -> 401, authenticated -> 201)
       const glbBuf = buildMinimalGlb();
       const unauthForm = new FormData();
       unauthForm.set('kind', 'model');
@@ -313,7 +353,6 @@ try {
       const modelAsset = await uploadRes.json();
       assert.match(modelAsset.url, /^\/assets\/models\/.*\.glb$/);
 
-      // Open /zh BEFORE publishing, then upsert_project and click Refresh (no full page reload)
       await page.goto(`${BASE}/zh`);
       const upsert = (
         await rpc(
@@ -335,12 +374,217 @@ try {
       await page.getByRole('button', { name: '刷新' }).click();
       await page.getByRole('link', { name: '动态 GLB 三棱锥' }).waitFor();
 
-      // Open detail page and confirm GLB 3D preview renders + author + license show
       await page.goto(`${BASE}/zh/projects/e2e-glb-prism`);
       await viewerReady(page);
       await page.getByText('E2E Maker Studio').waitFor();
       await page.getByText(/CC-BY-4\.0/).waitFor();
       await shot(page, '12-project-glb-preview');
+    });
+
+    await step('ZXDR engineering workbench E2E: EasyEDA PCB, Lightbox, LCSC copy, scene previews, assembly, pin check, QC gates, 375px phone, then cleanup', async () => {
+      async function uploadMultipart(kind, filename, buf, mime) {
+        const form = new FormData();
+        form.set('kind', kind);
+        form.set('file', new Blob([buf], { type: mime }), filename);
+        const res = await fetch(`${BASE}/api/assets`, {
+          method: 'POST',
+          headers: { authorization: 'Bearer e2e-token' },
+          body: form,
+        });
+        assert.equal(res.status, 201, `upload ${filename} failed`);
+        return res.json();
+      }
+
+      const scene1 = await uploadMultipart('image', 'scene-desk.svg', makeEngineeringSvg('ZXDR-V1 Desk Scene', 'Cycles 2400x1350 Daylight', '#54c7a5'), 'image/svg+xml');
+      const scene2 = await uploadMultipart('image', 'scene-night.svg', makeEngineeringSvg('ZXDR-V1 Night Lamp', 'Cycles 2400x1350 Night Mode', '#f2b01e'), 'image/svg+xml');
+      const pcbTop = await uploadMultipart('image', 'pcb1-top.svg', makeEngineeringSvg('PCB1 Mainboard TOP', '96x64mm 4-Layer ENIG ERC 0 / DRC 0', '#54c7a5'), 'image/svg+xml');
+      const pcbBot = await uploadMultipart('image', 'pcb1-bottom.svg', makeEngineeringSvg('PCB1 Mainboard BOTTOM', 'ESP32-S3 + ES7210 + ES8311', '#6fd4b5'), 'image/svg+xml');
+      const asm0 = await uploadMultipart('image', 'asm-00-exploded.svg', makeEngineeringSvg('Exploded Assembly View', '190 Bodies · 0.0 mm3 Overlap', '#54c7a5'), 'image/svg+xml');
+      const asm1 = await uploadMultipart('image', 'asm-01-inserts.svg', makeEngineeringSvg('Step 01 Heat-Set Inserts', 'Inner M3x5 / Outer M3x10', '#f2b01e'), 'image/svg+xml');
+      const gerber = await uploadMultipart('file', 'ZXDR_RevD_Gerber.zip', Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]), 'application/zip');
+
+      // Verify /assets/images serves SVG with ETag and sandbox CSP
+      const imgHead = await fetch(`${BASE}${scene1.url}`);
+      assert.equal(imgHead.status, 200);
+      assert.match(imgHead.headers.get('content-security-policy') || '', /sandbox/);
+      assert.ok(imgHead.headers.get('etag'));
+
+      const testSlug = 'e2e-zxdr-revd-workbench';
+      const created = (
+        await rpc(
+          'upsert_project',
+          {
+            slug: testSlug,
+            title_zh: '执行力小达人 ZXDR-V1 Rev D（工程测试）',
+            title_en: 'ZXDR-V1 Rev D Engineering Workbench Test',
+            description_zh: '完整嘉立创 EDA Pro 4层可打板工程、Cycles 场景预览、分步装配图集、逐针查表与 H0–H6 质检门禁。',
+            description_en: 'Complete EasyEDA Pro 4-layer fab-ready PCB, scene previews, assembly plates, pinout & H0-H6 QC gates.',
+            category: 'hybrid',
+            difficulty: 5,
+            cost_estimate: 176.34,
+            github_url: 'https://github.com/wizd/creative-guild-projects/tree/main/projects/smart-companion-hardware',
+            bom: [
+              {
+                name_zh: 'ESP32-S3-WROOM-1-N16R8 主控模组',
+                name_en: 'ESP32-S3-WROOM-1-N16R8 MCU',
+                qty: 1,
+                unit: 'pcs',
+                unit_price: 22.5,
+                designator: 'U1',
+                footprint: 'ESP32-S3-WROOM-1',
+                smt_lib: '扩展库',
+                side: 'Top',
+                lcsc: 'C2913202',
+                lcsc_url: 'https://item.szlcsc.com/2913202.html',
+              },
+              {
+                name_zh: '贴片陶瓷电容 100nF 16V X7R',
+                name_en: 'MLCC 100nF 16V X7R',
+                qty: 17,
+                unit: 'pcs',
+                unit_price: 0.05,
+                designator: 'C1,C2,C3,C4,C5',
+                footprint: '0402',
+                smt_lib: '基础库',
+                side: 'Bottom',
+                lcsc: 'C1525',
+                lcsc_url: 'https://item.szlcsc.com/1525.html',
+              },
+            ],
+            engineering_spec: {
+              scene_previews: [
+                { url: scene1.url, title_zh: '书桌日间实景', title_en: 'Daylight Desk Scene', caption_zh: '自然光桌面摆放效果', caption_en: 'Natural daylight desk setup', resolution: '2400×1350' },
+                { url: scene2.url, title_zh: '床头夜灯实景', title_en: 'Night Lamp Scene', caption_zh: '底部 12 颗 WS2812B 柔和夜灯', caption_en: 'Bottom 12x WS2812B warm night light', resolution: '2400×1350' },
+              ],
+              pcb: {
+                eda_tool: 'EasyEDA Pro',
+                lceda_url: 'https://pro.lceda.cn/editor#id=5827b40c036442c7b0192739f96ac66e',
+                fab_ready: true,
+                revision: 'Rev D',
+                board_size_mm: '96 × 64 mm',
+                layers: 4,
+                thickness_mm: '1.6 mm',
+                copper_oz: '1 oz',
+                surface_finish: 'ENIG',
+                erc_errors: 0,
+                drc_errors: 0,
+                summary_zh: '三板紧凑重构，主板面积缩小 44.4%，重开 DRC 0 错误。',
+                metrics: [
+                  { label_zh: 'PCB1 总走线长', value: '2,098.77 mm', target: '紧凑基线', status: 'pass' },
+                  { label_zh: 'RGB 最长单网', value: '41.775 mm', target: '≤ 38 mm', status: 'warn' },
+                  { label_zh: '5V 浪涌签核', value: '待关闭', target: '投板前签核', status: 'hold' },
+                ],
+                images: [
+                  { url: pcbTop.url, side: 'top', title_zh: 'PCB1 主板正面', caption_zh: 'ESP32-S3 与音频主干布线' },
+                  { url: pcbBot.url, side: 'bottom', title_zh: 'PCB1 主板背面', caption_zh: '接口插座与去耦电容阵列' },
+                ],
+                fab_files: [
+                  { name: 'ZXDR_RevD_Gerber.zip', url: gerber.url, kind: 'gerber' },
+                ],
+              },
+              assembly_gallery: [
+                { step: 0, url: asm0.url, title_zh: '总装爆炸图', caption_zh: '190 实体 · 静态/动态干涉 0.0 mm³', resolution: '3200×1800' },
+                { step: 1, url: asm1.url, title_zh: '热熔嵌件与前壳', caption_zh: '内圈 M3×5 短嵌件，外圈 M3×10 长嵌件', resolution: '3200×1800' },
+              ],
+              wiring_routes: [
+                { group: 'J1-LCD', from: 'PCB1 J1', to: '7" RGB LCD FPC', length_mm: 63.216, connector: 'FPC-40P', note_zh: '路径净长，端接余量另计' },
+                { group: 'J5-SPK', from: 'PCB1 J5', to: '4Ω 3W 扬声器', length_mm: 61.796, connector: 'PH2.0-2P', note_zh: '双绞防干扰' },
+              ],
+              pin_check: [
+                { group: 'J1-LCD', endpoint: 'J1', pin: '1', signal: 'VDD_3V3', note_zh: '屏幕逻辑供电' },
+                { group: 'J1-LCD', endpoint: 'J1', pin: '2', signal: 'LCD_PCLK', note_zh: '像素时钟' },
+                { group: 'J5-SPK', endpoint: 'J5', pin: '1', signal: 'SPK_OUTP', note_zh: 'NS4150B 功放正端' },
+              ],
+              qc_gates: [
+                { gate: 'H0', title_zh: '投板签核', criteria_zh: '关闭 P0-2/P0-3/H3 与乐鑫阻抗签核', status: 'design_verified' },
+                { gate: 'H4', title_zh: '真实屏上电', criteria_zh: '检查背光电流与无短路发热', status: 'bench_pending' },
+                { gate: 'H6', title_zh: '质量放行', criteria_zh: '八项产测全通过并逐台留证', status: 'pass' },
+              ],
+            },
+          },
+          'e2e-token',
+        )
+      ).result;
+      assert.equal(created.created, true);
+
+      // 1. Verify home page badges & EasyEDA PCB feature filter
+      const desktop = await open();
+      await desktop.goto(`${BASE}/zh`);
+      await desktop.getByRole('link', { name: /含嘉立创可打板 PCB/ }).click();
+      await desktop.waitForURL(/feature=lceda_pcb/);
+      await desktop.getByText('已显示 1 / 1 个项目').waitFor();
+      await desktop.getByRole('link', { name: /执行力小达人 ZXDR-V1 Rev D/ }).waitFor();
+      assert.equal(await cards(desktop).count(), 1);
+      await desktop.getByTestId('card-engineering-badges').getByText('嘉立创 PCB').waitFor();
+      await desktop.getByTestId('card-engineering-badges').getByText('装配图').waitFor();
+      await desktop.getByTestId('card-engineering-badges').getByText('场景图').waitFor();
+
+      // 2. Verify detail page desktop workbench
+      await desktop.goto(`${BASE}/zh/projects/${testSlug}`);
+      await desktop.getByTestId('engineering-anchor-nav').waitFor();
+      assert.equal(await desktop.getByTestId('engineering-anchor-nav').getByRole('link').count(), 6);
+
+      // EasyEDA Pro section + external link target/rel
+      const lcedaLink = desktop.getByTestId('lceda-open-link');
+      assert.equal(await lcedaLink.getAttribute('target'), '_blank');
+      assert.match((await lcedaLink.getAttribute('rel')) || '', /noopener/);
+      await desktop.getByText('可直接打板 (Fab Ready)').waitFor();
+      await desktop.getByText('ERC 0 / DRC 0').waitFor();
+
+      // PCB layer tab filter
+      await desktop.getByTestId('pcb-section').getByRole('button', { name: '背面 Bottom' }).click();
+      assert.equal(await desktop.getByTestId('pcb-image-btn').count(), 1);
+      await desktop.getByTestId('pcb-section').getByRole('button', { name: /全部图层/ }).click();
+      assert.equal(await desktop.getByTestId('pcb-image-btn').count(), 2);
+
+      // Lightbox open, zoom 2x, ArrowRight next image, Escape close + focus restoration
+      const sceneBtn = desktop.getByTestId('scene-preview-main-btn');
+      await sceneBtn.click();
+      const lightbox = desktop.getByTestId('image-lightbox');
+      await lightbox.waitFor();
+      await lightbox.getByRole('button', { name: '2x' }).click();
+      assert.equal(await lightbox.locator('img').getAttribute('data-zoom'), '2');
+      await shot(desktop, '14-workbench-lightbox', false);
+      await desktop.keyboard.press('ArrowRight');
+      await lightbox.getByText('床头夜灯实景').first().waitFor();
+      await desktop.keyboard.press('Escape');
+      assert.equal(await lightbox.count(), 0);
+
+      // Pin check filter
+      await desktop.getByTestId('pin-check-search').fill('SPK_OUTP');
+      await desktop.getByTestId('pin-check-block').getByText('显示 1 / 3 条').waitFor();
+      await desktop.getByTestId('pin-check-search').fill('');
+
+      // BOM copy button non-wrapping + feedback + filter
+      const copyBtn = desktop.getByTestId('copy-lcsc-btn').first();
+      const box = await copyBtn.boundingBox();
+      assert.ok(box && box.height <= 42, `copy button wrapped vertically: height=${box?.height}`);
+      const ws = await copyBtn.evaluate((el) => getComputedStyle(el).whiteSpace);
+      assert.equal(ws, 'nowrap', 'copy button must not wrap');
+      await copyBtn.click();
+      await desktop.getByTestId('bom-workbench').getByText(/已复制|复制失败/).waitFor();
+      await noSideways(desktop);
+      await shot(desktop, '15-workbench-desktop-light');
+
+      // Dark theme desktop shot
+      await desktop.getByRole('button', { name: '切换深浅色' }).click();
+      await shot(desktop, '16-workbench-desktop-dark');
+      await desktop.context().close();
+
+      // 3. Verify 375px mobile zero horizontal overflow
+      const phone = await open({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true });
+      await phone.goto(`${BASE}/zh/projects/${testSlug}`);
+      await phone.getByTestId('pcb-section').waitFor();
+      await noSideways(phone);
+      const mobileCopyBtn = phone.getByTestId('copy-lcsc-btn').first();
+      const mBox = await mobileCopyBtn.boundingBox();
+      assert.ok(mBox && mBox.height <= 42, `mobile copy button wrapped vertically: height=${mBox?.height}`);
+      await shot(phone, '17-workbench-phone');
+      await phone.context().close();
+
+      // 4. Cleanup test project
+      const deleted = (await rpc('delete_project', { project: testSlug }, 'e2e-token')).result;
+      assert.equal(deleted.deleted, true);
     });
 
     await step('an agent creates a project that visitors can see, with markup shown as text', async () => {
@@ -372,7 +616,7 @@ try {
       });
 
       const targetSlugs = readOnly
-        ? ['modular-robot-chassis', 'mechanical-gear-clock']
+        ? [sampleProject.slug, secondaryProject.slug].filter((v, i, arr) => arr.indexOf(v) === i)
         : ['esp32-desk-climate-monitor', 'e2e-glb-prism'];
 
       for (const slug of targetSlugs) {

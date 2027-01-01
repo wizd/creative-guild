@@ -1,14 +1,24 @@
 import Link from 'next/link';
 import { formatCost, getDict, pick, type Lang } from '@/lib/i18n.ts';
-import type { Project } from '@/lib/schema.ts';
+import type { Project, ProjectListItem } from '@/lib/schema.ts';
 import { CategoryTag } from './category-tag.tsx';
 import { Difficulty, ForkIcon } from './icons.tsx';
 import { PhaseBar } from './phase-bar.tsx';
 import { Thumb } from './thumb.tsx';
 
-export function ProjectCard({ project, lang, eager }: { project: Project; lang: Lang; eager?: boolean }) {
+export function ProjectCard({
+  project,
+  lang,
+  eager,
+}: {
+  project: Project | ProjectListItem;
+  lang: Lang;
+  eager?: boolean;
+}) {
   const t = getDict(lang);
   const done = project.phases.filter((p) => p.status === 'done').length;
+  const hasBadges = Boolean(project.has_lceda_pcb || project.has_assembly_gallery || project.has_scene_previews);
+
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-lg border border-line bg-sheet transition-colors focus-within:border-mat hover:border-mat">
       <div className="relative">
@@ -29,6 +39,25 @@ export function ProjectCard({ project, lang, eager }: { project: Project; lang: 
           </Link>
         </h2>
         <p className="line-clamp-2 text-soft wrap-anywhere">{pick(project, 'description', lang)}</p>
+        {hasBadges && (
+          <div className="flex flex-wrap gap-1.5" data-testid="card-engineering-badges">
+            {project.has_lceda_pcb && (
+              <span className="inline-flex items-center rounded border border-mat/40 bg-mat/12 px-2 py-0.5 text-xs font-semibold text-link">
+                {t.badge.lceda_pcb}
+              </span>
+            )}
+            {project.has_assembly_gallery && (
+              <span className="inline-flex items-center rounded border border-line bg-page px-2 py-0.5 text-xs font-medium text-ink">
+                {t.badge.assembly_gallery}
+              </span>
+            )}
+            {project.has_scene_previews && (
+              <span className="inline-flex items-center rounded border border-line bg-page px-2 py-0.5 text-xs font-medium text-ink">
+                {t.badge.scene_previews}
+              </span>
+            )}
+          </div>
+        )}
         {project.author_name && (
           <p className="truncate text-sm text-soft">
             {t.author}: {project.author_name}

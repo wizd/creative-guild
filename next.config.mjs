@@ -31,6 +31,12 @@ const config = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         ],
       },
+      {
+        source: '/assets/:kind/:filename(.*\\.svg)',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" },
+        ],
+      },
     ];
   },
   // The language lives in the path. A returning visitor's choice (cookie) wins over the browser's language.

@@ -2,13 +2,17 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
+import { BomWorkbench } from '@/components/bom-workbench.tsx';
 import { CATEGORY_COLOR, CategoryTag } from '@/components/category-tag.tsx';
+import { EngineeringWorkbench } from '@/components/engineering-workbench.tsx';
 import { Difficulty, ForkIcon } from '@/components/icons.tsx';
+import { SectionAnchorNav, type AnchorItem } from '@/components/section-anchor-nav.tsx';
 import { StlViewer } from '@/components/stl-viewer.tsx';
 import { Thumb } from '@/components/thumb.tsx';
 import { getDb } from '@/lib/db.ts';
+import { hasAnyEngineeringContent } from '@/lib/engineering.ts';
 import { formatCost, formatDate, getDict, isLang, pick, type Dict, type Lang } from '@/lib/i18n.ts';
-import { bomTotal, getProject, listForks } from '@/lib/projects.ts';
+import { getProject, listForks } from '@/lib/projects.ts';
 import type { Phase, PhaseStatus, Project } from '@/lib/schema.ts';
 
 export const dynamic = 'force-dynamic';
@@ -77,64 +81,6 @@ function PhaseList({ project, lang, t }: { project: Project; lang: Lang; t: Dict
   return <ol className="mt-4">{project.phases.map((p, i) => row(p, i === project.phases.length - 1))}</ol>;
 }
 
-function BomTable({ project, lang, t }: { project: Project; lang: Lang; t: Dict }) {
-  if (!project.bom.length) return <p className="mt-2 text-soft">{t.bomEmpty}</p>;
-  const total = bomTotal(project.bom);
-  const other = Math.round((project.cost_estimate - total) * 100) / 100;
-  const cell = 'px-3 py-2.5 text-right tabular-nums whitespace-nowrap';
-  const sum = (label: string, value: number, strong = false) => (
-    <tr className={strong ? 'text-lg font-semibold' : ''}>
-      <th scope="row" className="px-3 py-1.5 text-left font-[inherit]">
-        {label}
-      </th>
-      <td className={`${cell} hidden sm:table-cell`} />
-      <td className={`${cell} hidden sm:table-cell`} />
-      <td className={cell}>{formatCost(value, lang)}</td>
-    </tr>
-  );
-  return (
-    <div className="mt-4 rounded-lg border border-line bg-sheet p-1">
-      <table className="w-full border-collapse">
-        <thead>
-          <tr className="border-b border-line text-sm text-soft">
-            <th scope="col" className="px-3 py-2 text-left font-medium">{t.bomItem}</th>
-            <th scope="col" className={`${cell} hidden font-medium sm:table-cell`}>{t.bomQty}</th>
-            <th scope="col" className={`${cell} hidden font-medium sm:table-cell`}>{t.bomUnitPrice}</th>
-            <th scope="col" className={`${cell} font-medium`}>{t.bomSubtotal}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {project.bom.map((item, i) => (
-            <tr key={i} className="border-b border-line align-top">
-              <td className="px-3 py-2.5 wrap-anywhere">
-                {pick(item, 'name', lang)}
-                {item.url && (
-                  <a href={item.url} rel="nofollow ugc noopener" className="ml-2 whitespace-nowrap text-link hover:underline">
-                    {t.buy}
-                  </a>
-                )}
-                <span className="block text-sm text-soft tabular-nums sm:hidden">
-                  {item.qty} {item.unit} × {formatCost(item.unit_price, lang)}
-                </span>
-              </td>
-              <td className={`${cell} hidden sm:table-cell`}>
-                {item.qty} {item.unit}
-              </td>
-              <td className={`${cell} hidden sm:table-cell`}>{formatCost(item.unit_price, lang)}</td>
-              <td className={cell}>{formatCost(bomTotal([item]), lang)}</td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          {other > 0 && sum(t.bomTotal, total)}
-          {other > 0 && sum(t.bomOther, other)}
-          {sum(t.cost, project.cost_estimate, true)}
-        </tfoot>
-      </table>
-    </div>
-  );
-}
-
 export default async function ProjectPage({ params }: Props) {
   const { lang, slug } = await params;
   const project = load(slug);
@@ -145,10 +91,42 @@ export default async function ProjectPage({ params }: Props) {
   const models = project.phases.flatMap((p) => (p.model_url ? [{ label: t.phase[p.key], url: p.model_url }] : []));
   const guides = project.phases.filter((p) => p.assembly.length > 0);
   const latest = project.phases.findLast((p) => p.status !== 'planned') ?? project.phases[0];
+  const spec = project.engineering_spec;
+  const showEngineering = hasAnyEngineeringContent(spec);
+
+  const hasAssemblyWorkbench = Boolean(
+    spec &&
+      ((spec.assembly_gallery && spec.assembly_gallery.length > 0) ||
+        (spec.wiring_routes && spec.wiring_routes.length > 0) ||
+        (spec.pin_check && spec.pin_check.length > 0) ||
+        (spec.qc_gates && spec.qc_gates.length > 0)),
+  );
+
+  const isEngineeringBom = project.bom.some((item) =>
+    Boolean(item.designator || item.footprint || item.smt_lib || item.side || item.lcsc || item.lcsc_url),
+  );
+
+  // Dynamically assemble engineering section anchor links based on what this project actually has
+  const anchors: AnchorItem[] = [{ id: 'overview', label: t.anchorOverview }];
+  if (spec?.scene_previews && spec.scene_previews.length > 0) {
+    anchors.push({ id: 'scene-previews', label: t.anchorScenes });
+  }
+  if (spec?.pcb) {
+    anchors.push({ id: 'pcb-design', label: t.anchorPcb });
+  }
+  if (hasAssemblyWorkbench) {
+    anchors.push({ id: 'assembly-gallery', label: t.anchorAssembly });
+  } else if (guides.length > 0) {
+    anchors.push({ id: 'assembly-guide', label: t.assembly });
+  }
+  anchors.push({ id: 'bom', label: t.anchorBom });
+  anchors.push({ id: 'phases-downloads', label: t.anchorPhases });
 
   return (
     <article>
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      {showEngineering && <SectionAnchorNav items={anchors} lang={lang} />}
+
+      <section id="overview" className="scroll-mt-16 grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         {models.length ? (
           <StlViewer
             key={project.slug}
@@ -171,7 +149,7 @@ export default async function ProjectPage({ params }: Props) {
         ) : (
           <Thumb src={project.thumbnail} category={project.category} className="rounded-lg" eager />
         )}
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Link href={`/${lang}?category=${project.category}`} className="inline-flex rounded-full">
               <CategoryTag category={project.category} label={t.category[project.category]} />
@@ -180,6 +158,30 @@ export default async function ProjectPage({ params }: Props) {
               <span className="inline-flex items-center rounded-full border border-line bg-sheet px-3 py-1 text-xs font-medium text-soft">
                 {t.license}: {project.license}
               </span>
+            )}
+            {project.has_lceda_pcb && (
+              <a
+                href="#pcb-design"
+                className="inline-flex items-center rounded-full border border-mat/40 bg-mat/15 px-3 py-1 text-xs font-semibold text-link hover:bg-mat/20"
+              >
+                {t.badge.lceda_pcb}
+              </a>
+            )}
+            {project.has_assembly_gallery && (
+              <a
+                href="#assembly-gallery"
+                className="inline-flex items-center rounded-full border border-line bg-sheet px-3 py-1 text-xs font-medium text-ink hover:border-mat"
+              >
+                {t.badge.assembly_gallery}
+              </a>
+            )}
+            {project.has_scene_previews && (
+              <a
+                href="#scene-previews"
+                className="inline-flex items-center rounded-full border border-line bg-sheet px-3 py-1 text-xs font-medium text-ink hover:border-mat"
+              >
+                {t.badge.scene_previews}
+              </a>
             )}
           </div>
           <h1 className="mt-3 text-4xl wrap-anywhere">{pick(project, 'title', lang)}</h1>
@@ -214,8 +216,18 @@ export default async function ProjectPage({ params }: Props) {
               <ForkIcon />
               {t.forkProject}
             </Link>
+            {spec?.pcb?.lceda_url && (
+              <a
+                href={spec.pcb.lceda_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-line"
+              >
+                {t.pcbOpenLceda} ↗
+              </a>
+            )}
             {project.github_url && (
-              <a href={project.github_url} rel="nofollow ugc noopener" className="btn-line">
+              <a href={project.github_url} target="_blank" rel="nofollow ugc noopener noreferrer" className="btn-line">
                 {t.github}
               </a>
             )}
@@ -231,21 +243,40 @@ export default async function ProjectPage({ params }: Props) {
             )}
           </p>
         </div>
-      </div>
+      </section>
 
-      <div className="mt-12 grid items-start gap-x-8 gap-y-12 lg:grid-cols-2">
-        <section>
-          <h2 className="text-2xl">{t.phases}</h2>
-          <PhaseList project={project} lang={lang} t={t} />
-        </section>
-        <section>
-          <h2 className="text-2xl">{t.bom}</h2>
-          <BomTable project={project} lang={lang} t={t} />
-        </section>
-      </div>
+      {showEngineering && spec && (
+        <div className="mt-12">
+          <EngineeringWorkbench spec={spec} lang={lang} />
+        </div>
+      )}
+
+      {isEngineeringBom ? (
+        <>
+          <section id="bom" className="mt-12 scroll-mt-16">
+            <h2 className="text-2xl">{t.bom}</h2>
+            <BomWorkbench bom={project.bom} costEstimate={project.cost_estimate} lang={lang} />
+          </section>
+          <section id="phases-downloads" className="mt-12 scroll-mt-16">
+            <h2 className="text-2xl">{t.phases}</h2>
+            <PhaseList project={project} lang={lang} t={t} />
+          </section>
+        </>
+      ) : (
+        <div className="mt-12 grid items-start gap-x-8 gap-y-12 lg:grid-cols-2">
+          <section id="phases-downloads" className="scroll-mt-16">
+            <h2 className="text-2xl">{t.phases}</h2>
+            <PhaseList project={project} lang={lang} t={t} />
+          </section>
+          <section id="bom" className="scroll-mt-16">
+            <h2 className="text-2xl">{t.bom}</h2>
+            <BomWorkbench bom={project.bom} costEstimate={project.cost_estimate} lang={lang} />
+          </section>
+        </div>
+      )}
 
       {guides.length > 0 && (
-        <section className="mt-12">
+        <section id="assembly-guide" className="mt-12 scroll-mt-16">
           <h2 className="text-2xl">{t.assembly}</h2>
           {guides.map((phase) => (
             <div key={phase.key} className="mt-4">

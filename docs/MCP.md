@@ -3,10 +3,10 @@
 主站点提供标准 MCP Streamable HTTP / JSON-RPC 2.0 端点以及配套的 REST 素材上传与动态查询接口。发布或上传的内容直接写入持久卷 `/app/data`，全站即时生效，无需重新构建或重启容器。
 
 - **MCP 端点**：`POST https://guild.vcorp.ai/mcp`（`Content-Type: application/json`，请求体上限 **10 MB**）
-- **大文件上传**：`POST https://guild.vcorp.ai/api/assets`（`multipart/form-data`，上限 **50 MB**）
-- **动态列表 API**：`GET https://guild.vcorp.ai/api/projects`（`Cache-Control: no-store`）
-- **动态详情 API**：`GET https://guild.vcorp.ai/api/projects/<slug>`（`Cache-Control: no-store`）
-- **持久卷素材访问**：`GET https://guild.vcorp.ai/assets/<thumbs|models|files>/<filename>`（含 `ETag` 与 `Access-Control-Allow-Origin: *`）
+- **大文件上传**：`POST https://guild.vcorp.ai/api/assets`（`multipart/form-data`，普通上限 **50 MB**，`kind=image` 上限 **15 MB**）
+- **动态列表 API**：`GET https://guild.vcorp.ai/api/projects`（`Cache-Control: no-store`，含 `has_lceda_pcb` / `has_assembly_gallery` / `has_scene_previews` 摘要标记与特性筛选）
+- **动态详情 API**：`GET https://guild.vcorp.ai/api/projects/<slug>`（`Cache-Control: no-store`，返回完整 `engineering_spec` 与增强 `bom`）
+- **持久卷素材访问**：`GET https://guild.vcorp.ai/assets/<thumbs|models|files|images>/<filename>`（含 `ETag` 与 `Access-Control-Allow-Origin: *`）
 
 ---
 
@@ -55,139 +55,176 @@ claude mcp add --transport http creative-guild https://guild.vcorp.ai/mcp \
 }
 ```
 
-### MCP SDK（Node.js）示例
-
-```ts
-const res = await fetch('https://guild.vcorp.ai/mcp', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${process.env.GUILD_TOKEN}`,
-  },
-  body: JSON.stringify({
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'tools/call',
-    params: { name: 'whoami', arguments: {} },
-  }),
-});
-```
-
 ---
 
 ## 方法清单（共 12 个）
 
 | 方法 | 权限 | 说明 |
 |---|---|---|
-| `list_projects` | 公开 | 列出、筛选、搜索与排序项目（`newest` / `difficulty` / `cost`） |
-| `get_project` | 公开 | 读取单个项目完整详情与衍生版本 |
+| `list_projects` | 公开 | 列出、筛选、搜索与排序项目（支持 `category`、`feature`、`query`、`sort`：`newest`/`difficulty`/`cost`），返回含 `has_lceda_pcb`/`has_assembly_gallery`/`has_scene_previews` 的轻量摘要 |
+| `get_project` | 公开 | 读取单个项目完整详情（含 `engineering_spec`、增强 `bom` 与衍生版本） |
 | `whoami` | 公开 | 校验当前凭据，返回 `{ authenticated, role, author_name, credential_id, label, permissions }` |
-| `create_project` | `publisher` / `admin` | 发布新项目（自动绑定 `credential_id` 与默认 `author_name`，支持 `license`） |
-| `update_project` | `publisher` / `admin` | 按 `project`（id 或 slug）局部更新（校验归属或 admin） |
-| `upsert_project` | `publisher` / `admin` | 按 `slug` 幂等创建或更新，重复同步不产生 `-2` 重复项（校验归属或 admin） |
+| `create_project` | `publisher` / `admin` | 发布新项目（支持 `engineering_spec`、增强 `bom`、`license`、`author_name`） |
+| `update_project` | `publisher` / `admin` | 按 `project`（id 或 slug）局部更新（支持仅更新 `engineering_spec` / `bom` 而不覆盖已有 `thumbnail`/`phases`） |
+| `upsert_project` | `publisher` / `admin` | 按 `slug` 幂等创建或更新；若未传 `engineering_spec` 则无损保留已有值 |
 | `delete_project` | `publisher` / `admin` | 按 `project`（id 或 slug）删除项目（校验归属或 admin） |
 | `fork_project` | `publisher` / `admin` | 从指定阶段 Fork 为新项目 |
-| `upload_asset` | `publisher` / `admin` | Base64 上传素材（解码后 ≤6 MB，写入持久卷返回 `/assets/...`） |
+| `upload_asset` | `publisher` / `admin` | Base64 上传素材（`kind=thumb|model|file|image`，解码后 ≤6 MB，写入持久卷返回 `/assets/...`） |
 | `issue_credential` | 仅 `admin` | 签发新凭据，仅此次返回明文 `token` 与 `credential` 元信息 |
 | `list_credentials` | 仅 `admin` | 列举已签发凭据前缀、作者、最后使用时间与吊销状态（绝不返回哈希或明文） |
 | `revoke_credential` | 仅 `admin` | 按 `id` 或 `token_prefix` 吊销凭据 |
 
 ---
 
-## 推荐创客发布闭环（curl 示例）
+## 素材上传规范（含 `kind: "image"`）
 
-### 1. 自检凭据（`whoami`）
+- **小文件（≤6 MB）走 MCP `upload_asset`**；
+- **大文件走 `POST /api/assets`（`multipart/form-data`）**：
+  - `kind=thumb`：缩略图（`jpg`, `jpeg`, `png`, `webp`，最大 50 MB）→ `/assets/thumbs/<hash>-<name>`
+  - `kind=image`：高清工程图（PCB 实图、分步装配图、场景预览图；`webp`, `png`, `jpg`, `jpeg`, `svg`，**单文件上限 15 MB**）→ `/assets/images/<hash>-<name>`
+  - `kind=model`：3D 模型（`stl`, `glb`, `gltf`, `3mf`, `step`，最大 50 MB）→ `/assets/models/<hash>-<name>`
+  - `kind=file`：生产包与交付文件（以上全部 + `pdf`, `zip`, `dxf`, `csv`, `md`，最大 50 MB）→ `/assets/files/<hash>-<name>`
 
-```bash
-curl -s https://guild.vcorp.ai/mcp \
-  -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $GUILD_TOKEN" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"whoami","params":{}}'
-```
-
-### 2. 上传缩略图、3D 模型（STL / GLB / GLTF）或附件
-
-- **小文件（≤6 MB）走 MCP `upload_asset`**：
+所有上传均执行扩展名白名单 + 文件魔数校验 + 路径穿越防护；`svg` 额外拦截 `<script>` / `on*=` / `javascript:` / `<foreignObject>`，响应头附加 `Content-Security-Policy: sandbox` 与 `X-Content-Type-Options: nosniff`。
 
 ```bash
-B64=$(base64 -w0 cover.jpg)
-curl -s https://guild.vcorp.ai/mcp \
-  -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $GUILD_TOKEN" \
-  -d "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"upload_asset\",\"params\":{\"kind\":\"thumb\",\"filename\":\"cover.jpg\",\"content_base64\":\"$B64\"}}"
-```
-
-- **大文件（最大 50 MB）走 `POST /api/assets`（multipart/form-data）**：
-
-```bash
+# 上传高清 PCB 实图或场景预览图（kind=image，上限 15 MB）
 curl -s https://guild.vcorp.ai/api/assets \
   -H "Authorization: Bearer $GUILD_TOKEN" \
-  -F kind=model \
-  -F file=@enclosure.glb
+  -F kind=image \
+  -F file=@PCB1_top.webp
 ```
 
-两者均返回：
+---
+
+## `engineering_spec` 工程技术手册契约（Schema v3）
+
+项目详情页按 `engineering_spec` 实际存在的子字段按需渲染「执行力小达人工程工作台」；旧项目该字段为 `null`，按需隐藏且零占位。
 
 ```json
 {
-  "url": "/assets/models/<sha256前12位>-enclosure.glb",
-  "filename": "<sha256前12位>-enclosure.glb",
-  "size_bytes": 123456,
-  "sha256": "...",
-  "mime": "model/gltf-binary"
+  "scene_previews": [
+    {
+      "url": "/assets/images/<hash>-scene-desk.webp",
+      "title_zh": "书桌实景预览",
+      "title_en": "Desktop Scene Preview",
+      "caption_zh": "Cycles 写实灯光下的日常使用视角。",
+      "caption_en": "Photorealistic Cycles render in desktop lighting.",
+      "resolution": "2400×1350"
+    }
+  ],
+  "pcb": {
+    "eda_tool": "EasyEDA Pro",
+    "lceda_url": "https://pro.lceda.cn/editor#id=...",
+    "fab_ready": true,
+    "revision": "Rev D",
+    "board_size_mm": "96 × 64 mm",
+    "layers": 4,
+    "thickness_mm": "1.6 mm",
+    "copper_oz": "1 oz",
+    "surface_finish": "ENIG",
+    "erc_errors": 0,
+    "drc_errors": 0,
+    "summary_zh": "四层紧凑主板，已通过 ERC/DRC 核查。",
+    "summary_en": "Compact 4-layer mainboard passing ERC/DRC.",
+    "metrics": [
+      {
+        "label_zh": "RGB 最长单网",
+        "label_en": "Max RGB trace",
+        "value": "41.775 mm",
+        "target": "≤ 38 mm",
+        "status": "warn"
+      }
+    ],
+    "images": [
+      {
+        "url": "/assets/images/<hash>-pcb-top.jpg",
+        "side": "top",
+        "title_zh": "主板正面",
+        "title_en": "Mainboard Top",
+        "caption_zh": "四层紧凑布局正面实图",
+        "caption_en": "4-layer top artwork"
+      }
+    ],
+    "fab_files": [
+      { "name": "Gerber_RevD.zip", "url": "/assets/files/<hash>-Gerber_RevD.zip", "kind": "gerber" },
+      { "name": "BOM_RevD.csv", "url": "/assets/files/<hash>-BOM_RevD.csv", "kind": "bom" },
+      { "name": "CPL_RevD.csv", "url": "/assets/files/<hash>-CPL_RevD.csv", "kind": "cpl" }
+    ]
+  },
+  "assembly_gallery": [
+    {
+      "step": 0,
+      "url": "/assets/images/<hash>-exploded.webp",
+      "title_zh": "总装爆炸图",
+      "title_en": "Exploded Assembly View",
+      "caption_zh": "全机结构件与三板关系总览",
+      "caption_en": "Full structural & PCB exploded view",
+      "resolution": "3200×1800"
+    },
+    {
+      "step": 1,
+      "url": "/assets/images/<hash>-step01.webp",
+      "title_zh": "热熔嵌件与前壳预装",
+      "title_en": "Heat-set Inserts & Front Shell",
+      "resolution": "3200×1800"
+    }
+  ],
+  "wiring_routes": [
+    {
+      "group": "J1-LCD",
+      "from": "PCB1 J1",
+      "to": "7\" LCD FPC",
+      "length_mm": 63.216,
+      "connector": "FPC-40P 0.5mm",
+      "note_zh": "路径净长，裁线余量另计",
+      "note_en": "Centerline path length; add termination slack"
+    }
+  ],
+  "pin_check": [
+    {
+      "group": "J1-LCD",
+      "endpoint": "J1",
+      "pin": "1",
+      "signal": "VDD_3V3",
+      "note_zh": "3.3V 主供电",
+      "note_en": "3.3V logic rail"
+    }
+  ],
+  "qc_gates": [
+    {
+      "gate": "H0",
+      "title_zh": "投板签核",
+      "title_en": "Fab Sign-off",
+      "criteria_zh": "ERC/DRC 为 0 且关闭全部投板决策",
+      "criteria_en": "0 ERC/DRC and all pre-fab decisions closed",
+      "status": "design_verified"
+    }
+  ]
 }
 ```
 
-允许的扩展名（均校验文件魔数）：
-- `kind=thumb`: `jpg`, `jpeg`, `png`, `webp`
-- `kind=model`: `stl`, `glb`, `gltf`, `3mf`, `step`
-- `kind=file`: 以上全部 + `pdf`, `zip`, `dxf`, `csv`, `md`
+### 增强 BOM 工程字段（均可选，向后兼容）
 
-### 3. 幂等发布或更新项目（`upsert_project`）
-
-```bash
-curl -s https://guild.vcorp.ai/mcp \
-  -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $GUILD_TOKEN" \
-  -d '{
-  "jsonrpc": "2.0",
-  "id": 3,
-  "method": "upsert_project",
-  "params": {
-    "slug": "desk-cable-clip",
-    "title_zh": "桌面理线夹",
-    "title_en": "Desk Cable Clip",
-    "description_zh": "5mm 夹口 3D 打印桌面理线夹。",
-    "description_en": "3D-printed 5mm desk cable clip.",
-    "category": "3d-print",
-    "difficulty": 1,
-    "license": "MIT",
-    "thumbnail": "/assets/thumbs/<hash>-cover.jpg",
-    "bom": [{"name_zh": "PLA 耗材", "name_en": "PLA filament", "qty": 0.01, "unit": "kg", "unit_price": 70}],
-    "phases": [{
-      "key": "design",
-      "status": "done",
-      "summary_zh": "夹口 5 mm。",
-      "summary_en": "5 mm opening.",
-      "model_url": "/assets/models/<hash>-enclosure.glb",
-      "files": [{"name": "enclosure.glb", "url": "/assets/models/<hash>-enclosure.glb"}],
-      "assembly": [{"title_zh": "贴胶", "title_en": "Add tape", "body_zh": "底部贴双面胶。", "body_en": "Attach double-sided tape."}]
-    }]
-  }
-}'
-```
-
-返回 `{ project, created }`；重复用同一个 `slug` 调用会原地更新而非生成 `-2`。
+每条 `bom` 记录除原有 `name_zh`、`name_en`、`qty`、`unit`、`unit_price`、`url` 外，支持：
+- `designator`：位号（如 `U1` 或 `C1,C2,C3`）
+- `footprint`：封装（如 `QFN-48` / `0603`）
+- `smt_lib`：嘉立创贴片库分类（如 `基础库` / `扩展库`）
+- `side`：安装面（如 `Top` / `Bottom`）
+- `lcsc`：立创商城料号（如 `C25804`，前端提供不折行一键复制按钮）
+- `lcsc_url`：立创商城直达采购链接
 
 ---
 
 ## 动态 REST 查询 API
 
-- `GET /api/projects?category=electronics&q=esp32&sort=cost&limit=24&offset=0`
-  - 返回 `{ projects, total, counts, limit, offset }`，响应头 `Cache-Control: no-store`。
+- `GET /api/projects?category=hybrid&feature=lceda_pcb&q=esp32&sort=cost&limit=24&offset=0`
+  - 返回 `{ projects, total, counts, featureCounts, limit, offset }`，响应头 `Cache-Control: no-store`。
+  - 每条 `project` 包含轻量工程摘要标记：`has_lceda_pcb`、`has_assembly_gallery`、`has_scene_previews`（不含大体积 `engineering_spec` 明细）。
+  - `feature` 可选：`lceda_pcb`、`assembly_gallery`、`scene_previews`（亦兼容 `has_lceda_pcb=1` 等布尔参数）。
   - `sort` 可选：`newest`（默认）、`difficulty`、`cost`。
 - `GET /api/projects/<slug>`
-  - 返回 `{ project, forks }`，响应头 `Cache-Control: no-store`。
+  - 返回 `{ project, forks }`（含完整 `engineering_spec` 与增强 `bom`），响应头 `Cache-Control: no-store`。
 
 ---
 
