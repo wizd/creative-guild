@@ -111,14 +111,8 @@ export type EngineeringFlags = {
 
 export function computeEngineeringFlags(spec: EngineeringSpec | null | undefined): EngineeringFlags {
   const pcb = spec?.pcb;
-  const has_lceda_pcb = Boolean(
-    pcb &&
-      (pcb.fab_ready ||
-        pcb.lceda_url ||
-        (pcb.images && pcb.images.length > 0) ||
-        (pcb.fab_files && pcb.fab_files.length > 0) ||
-        pcb.eda_tool),
-  );
+  // Only count as EasyEDA Fab-Ready PCB when fab_ready is explicitly true
+  const has_lceda_pcb = Boolean(pcb && pcb.fab_ready === true);
   const has_assembly_gallery = Boolean(spec?.assembly_gallery && spec.assembly_gallery.length > 0);
   const has_scene_previews = Boolean(spec?.scene_previews && spec.scene_previews.length > 0);
   return { has_lceda_pcb, has_assembly_gallery, has_scene_previews };

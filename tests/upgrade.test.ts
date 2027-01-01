@@ -342,6 +342,25 @@ test('MCP engineering_spec CRUD, enhanced BOM fields, lossless upsert merge, and
     assert.equal(upserted.project.has_scene_previews, true);
     assert.equal(upserted.project.bom[0].lcsc, 'C2913202');
 
+    // Also add a schematic-verified PCB with fab_ready: false — must NOT count as has_lceda_pcb
+    const holdPcb = rpc('upsert_project', {
+      slug: 'schematic-only-hold',
+      title_zh: '仅原理图验真未打板',
+      title_en: 'Schematic-Only Hold',
+      category: 'electronics',
+      engineering_spec: {
+        pcb: {
+          eda_tool: 'EasyEDA Pro',
+          lceda_url: 'https://pro.lceda.cn/editor#id=hold-demo',
+          fab_ready: false,
+          erc_errors: 0,
+          drc_errors: 1,
+          images: [{ url: imgAsset.url, side: 'schematic', title_zh: '原理图' }],
+        },
+      },
+    }).result;
+    assert.equal(holdPcb.project.has_lceda_pcb, false);
+
     // Also add a plain legacy-style project without engineering_spec
     rpc('upsert_project', {
       slug: 'plain-box',

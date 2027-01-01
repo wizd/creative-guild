@@ -92,13 +92,7 @@ function freeSlug(db: Db, wanted: string) {
 }
 
 const FEATURE_SQL: Record<EngineeringFilter, string> = {
-  lceda_pcb: `(engineering_spec IS NOT NULL AND json_type(engineering_spec, '$.pcb') = 'object' AND (
-    json_extract(engineering_spec, '$.pcb.fab_ready') = 1
-    OR json_extract(engineering_spec, '$.pcb.lceda_url') IS NOT NULL
-    OR COALESCE(json_array_length(engineering_spec, '$.pcb.images'), 0) > 0
-    OR COALESCE(json_array_length(engineering_spec, '$.pcb.fab_files'), 0) > 0
-    OR json_extract(engineering_spec, '$.pcb.eda_tool') IS NOT NULL
-  ))`,
+  lceda_pcb: `(engineering_spec IS NOT NULL AND json_type(engineering_spec, '$.pcb') = 'object' AND json_extract(engineering_spec, '$.pcb.fab_ready') = 1)`,
   assembly_gallery: `(engineering_spec IS NOT NULL AND COALESCE(json_array_length(engineering_spec, '$.assembly_gallery'), 0) > 0)`,
   scene_previews: `(engineering_spec IS NOT NULL AND COALESCE(json_array_length(engineering_spec, '$.scene_previews'), 0) > 0)`,
 };
