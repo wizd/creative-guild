@@ -50,8 +50,12 @@ const SCHEMA_V2 = `
   CREATE INDEX projects_credential ON projects (credential_id);
 `;
 
+const SCHEMA_V3 = `
+  ALTER TABLE projects ADD COLUMN engineering_spec TEXT CHECK (engineering_spec IS NULL OR json_valid(engineering_spec));
+`;
+
 /** Each entry upgrades the schema by one user_version. Append; never edit a released entry. */
-const MIGRATIONS = [SCHEMA_V1, SCHEMA_V2];
+const MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
 
 export type Db = Database.Database;
 

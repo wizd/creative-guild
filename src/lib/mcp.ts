@@ -113,7 +113,7 @@ const withUrl = (project: Project, { siteUrl }: ResolvedContext) => ({
 });
 
 const summary = (project: Project, ctx: ResolvedContext) => {
-  const { phases, bom, ...rest } = withUrl(project, ctx);
+  const { phases, bom, engineering_spec: _omit, ...rest } = withUrl(project, ctx);
   return { ...rest, phases: phases.map(({ key, status }) => ({ key, status })), bom_items: bom.length };
 };
 
@@ -147,7 +147,7 @@ function decodeBase64Strict(raw: string): Buffer | null {
 
 export const METHODS: Record<string, Method> = {
   list_projects: method(
-    'List maker projects, newest first (or sorted by difficulty/cost). Filter by category and free-text query.',
+    'List maker projects, newest first (or sorted by difficulty/cost). Filter by category, engineering feature (lceda_pcb/assembly_gallery/scene_previews), and free-text query.',
     'public',
     listProjectsInput,
     (params, ctx) => {
@@ -161,7 +161,7 @@ export const METHODS: Record<string, Method> = {
     },
   ),
   get_project: method(
-    'Get one project in full: phases, bill of materials, assembly steps, author, license, and forks.',
+    'Get one project in full: phases, bill of materials, engineering_spec (PCB/scene previews/assembly gallery/wiring/pin check/QC gates), assembly steps, author, license, and forks.',
     'public',
     getProjectInput,
     (params, ctx) => {
@@ -241,7 +241,7 @@ export const METHODS: Record<string, Method> = {
     },
   ),
   upload_asset: method(
-    'Upload a thumbnail, 3D model, or downloadable file via base64 (decoded max 6 MB; use POST /api/assets for larger files up to 50 MB).',
+    'Upload a thumbnail, high-res engineering image (kind=image), 3D model, or downloadable file via base64 (decoded max 6 MB; use POST /api/assets for larger files up to 50 MB or 15 MB for image).',
     'publisher',
     uploadAssetInput,
     (params, ctx) => {

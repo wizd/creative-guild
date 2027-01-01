@@ -1,6 +1,13 @@
 import { getDb } from '@/lib/db.ts';
-import { countByCategory, listProjects } from '@/lib/projects.ts';
-import { CATEGORIES, SORT_OPTIONS, type Category, type SortOption } from '@/lib/taxonomy.ts';
+import { countByCategory, countByFeature, listProjects, toProjectListItem } from '@/lib/projects.ts';
+import {
+  CATEGORIES,
+  ENGINEERING_FILTERS,
+  SORT_OPTIONS,
+  type Category,
+  type EngineeringFilter,
+  type SortOption,
+} from '@/lib/taxonomy.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +25,21 @@ export function GET(request: Request) {
   }
 
   const query = searchParams.get('q')?.trim().slice(0, 200) || undefined;
+
+  const rawFeature = searchParams.get('feature')?.trim() || undefined;
+  let feature: EngineeringFilter | undefined;
+  if (rawFeature) {
+    if (!(ENGINEERING_FILTERS as readonly string[]).includes(rawFeature)) {
+      return Response.json({ error: `Invalid feature: ${rawFeature}` }, { status: 400, headers: NO_STORE });
+    }
+    feature = rawFeature as EngineeringFilter;
+  } else if (searchParams.get('has_lceda_pcb') === '1' || searchParams.get('has_lceda_pcb') === 'true') {
+    feature = 'lceda_pcb';
+  } else if (searchParams.get('has_assembly_gallery') === '1' || searchParams.get('has_assembly_gallery') === 'true') {
+    feature = 'assembly_gallery';
+  } else if (searchParams.get('has_scene_previews') === '1' || searchParams.get('has_scene_previews') === 'true') {
+    feature = 'scene_previews';
+  }
 
   const rawLimit = searchParams.get('limit');
   const parsedLimit = rawLimit === null || rawLimit === '' ? 24 : Math.trunc(Number(rawLimit));
@@ -38,17 +60,26 @@ export function GET(request: Request) {
   const sort = rawSort as SortOption;
 
   const db = getDb();
-  const counts = countByCategory(db, query);
+  const counts = countByCategory(db, query, feature);
+  const featureCounts = countByFeature(db, category, query);
   const { projects, total } = listProjects(db, {
     category,
     query,
+    feature,
     limit: parsedLimit,
     offset: parsedOffset,
     sort,
   });
 
   return Response.json(
-    { projects, total, counts, limit: parsedLimit, offset: parsedOffset },
+    {
+      projects: projects.map(toProjectListItem),
+      total,
+      counts,
+      featureCounts,
+      limit: parsedLimit,
+      offset: parsedOffset,
+    },
     { headers: NO_STORE },
   );
 }

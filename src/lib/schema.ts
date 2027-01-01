@@ -1,16 +1,36 @@
 import { z } from 'zod';
 import { ASSET_KINDS } from './assets.ts';
+import type { EngineeringSpec } from './engineering.ts';
 import {
   CATEGORIES,
+  ENGINEERING_FILTERS,
   PHASE_KEYS,
   PHASE_STATUSES,
   SORT_OPTIONS,
   type Category,
+  type EngineeringFilter,
   type PhaseKey,
   type SortOption,
 } from './taxonomy.ts';
 
 export * from './taxonomy.ts';
+export type {
+  AssemblyGalleryItem,
+  EngineeringFlags,
+  EngineeringSpec,
+  PcbFabFile,
+  PcbFabFileKind,
+  PcbImage,
+  PcbImageSide,
+  PcbMetric,
+  PcbMetricStatus,
+  PcbSpec,
+  PinCheckRow,
+  QcGate,
+  QcGateStatus,
+  ScenePreview,
+  WiringRoute,
+} from './engineering.ts';
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -42,9 +62,199 @@ const bomItem = z
     unit: text(20).default('pcs'),
     unit_price: z.number().min(0).max(1_000_000).describe('CNY per unit'),
     url: httpsUrl.optional(),
+    designator: text(240).optional().describe('Component designator(s), e.g. U1 or C1,C2,C3'),
+    footprint: text(120).optional().describe('Package/footprint, e.g. QFN-48 or 0603'),
+    smt_lib: text(60).optional().describe('JLCPCB SMT library tier, e.g. Basic / Extended'),
+    side: text(40).optional().describe('PCB mounting side, e.g. Top / Bottom'),
+    lcsc: text(60).optional().describe('LCSC part number, e.g. C25804'),
+    lcsc_url: httpsUrl.optional().describe('Direct LCSC product purchase URL'),
   })
   .refine((v) => v.name_zh || v.name_en, 'name_zh or name_en is required')
   .transform((v) => ({ ...v, name_zh: v.name_zh || v.name_en!, name_en: v.name_en || v.name_zh! }));
+
+const scenePreviewItem = z
+  .strictObject({
+    url: assetUrl,
+    title_zh: text(160).optional(),
+    title_en: text(160).optional(),
+    caption_zh: text(1000).optional(),
+    caption_en: text(1000).optional(),
+    resolution: text(40).optional(),
+  })
+  .refine((v) => v.title_zh || v.title_en, 'title_zh or title_en is required')
+  .transform((v) => ({
+    ...v,
+    title_zh: v.title_zh || v.title_en!,
+    title_en: v.title_en || v.title_zh!,
+    ...(v.caption_zh || v.caption_en
+      ? {
+          caption_zh: v.caption_zh || v.caption_en!,
+          caption_en: v.caption_en || v.caption_zh!,
+        }
+      : {}),
+  }));
+
+const pcbMetricItem = z
+  .strictObject({
+    label_zh: text(120).optional(),
+    label_en: text(120).optional(),
+    value: text(120).min(1),
+    target: text(120).optional(),
+    status: z.enum(['pass', 'warn', 'hold']).optional(),
+  })
+  .refine((v) => v.label_zh || v.label_en, 'label_zh or label_en is required')
+  .transform((v) => ({
+    ...v,
+    label_zh: v.label_zh || v.label_en!,
+    label_en: v.label_en || v.label_zh!,
+  }));
+
+const pcbImageItem = z
+  .strictObject({
+    url: assetUrl,
+    side: z.enum(['top', 'bottom', '3d_top', '3d_bottom', 'schematic']).optional(),
+    title_zh: text(160).optional(),
+    title_en: text(160).optional(),
+    caption_zh: text(1000).optional(),
+    caption_en: text(1000).optional(),
+  })
+  .refine((v) => v.title_zh || v.title_en, 'title_zh or title_en is required')
+  .transform((v) => ({
+    ...v,
+    title_zh: v.title_zh || v.title_en!,
+    title_en: v.title_en || v.title_zh!,
+    ...(v.caption_zh || v.caption_en
+      ? {
+          caption_zh: v.caption_zh || v.caption_en!,
+          caption_en: v.caption_en || v.caption_zh!,
+        }
+      : {}),
+  }));
+
+const pcbFabFileItem = z.strictObject({
+  name: text(120).min(1),
+  url: assetUrl,
+  kind: z.enum(['gerber', 'bom', 'cpl', 'dxf', 'pdf']).optional(),
+});
+
+const pcbSpecSchema = z
+  .strictObject({
+    eda_tool: text(80).optional(),
+    lceda_url: httpsUrl.optional(),
+    fab_ready: z.boolean().optional(),
+    revision: text(40).optional(),
+    board_size_mm: text(80).optional(),
+    layers: z.number().int().min(1).max(32).optional(),
+    thickness_mm: text(40).optional(),
+    copper_oz: text(40).optional(),
+    surface_finish: text(60).optional(),
+    erc_errors: z.number().int().min(0).max(100000).optional(),
+    drc_errors: z.number().int().min(0).max(100000).optional(),
+    summary_zh: text(2000).optional(),
+    summary_en: text(2000).optional(),
+    metrics: z.array(pcbMetricItem).max(60).optional(),
+    images: z.array(pcbImageItem).max(24).optional(),
+    fab_files: z.array(pcbFabFileItem).max(30).optional(),
+  })
+  .transform((v) => ({
+    ...v,
+    ...(v.summary_zh || v.summary_en
+      ? {
+          summary_zh: v.summary_zh || v.summary_en!,
+          summary_en: v.summary_en || v.summary_zh!,
+        }
+      : {}),
+  }));
+
+const assemblyGalleryItem = z
+  .strictObject({
+    step: z.number().int().min(0).max(99).optional(),
+    url: assetUrl,
+    title_zh: text(160).optional(),
+    title_en: text(160).optional(),
+    caption_zh: text(1000).optional(),
+    caption_en: text(1000).optional(),
+    resolution: text(40).optional(),
+  })
+  .refine((v) => v.title_zh || v.title_en, 'title_zh or title_en is required')
+  .transform((v) => ({
+    ...v,
+    title_zh: v.title_zh || v.title_en!,
+    title_en: v.title_en || v.title_zh!,
+    ...(v.caption_zh || v.caption_en
+      ? {
+          caption_zh: v.caption_zh || v.caption_en!,
+          caption_en: v.caption_en || v.caption_zh!,
+        }
+      : {}),
+  }));
+
+const wiringRouteItem = z
+  .strictObject({
+    group: text(80).min(1),
+    from: text(160).min(1),
+    to: text(160).min(1),
+    length_mm: z.union([z.number().min(0).max(100000), text(40)]).optional(),
+    connector: text(120).optional(),
+    note_zh: text(500).optional(),
+    note_en: text(500).optional(),
+  })
+  .transform((v) => ({
+    ...v,
+    ...(v.note_zh || v.note_en
+      ? {
+          note_zh: v.note_zh || v.note_en!,
+          note_en: v.note_en || v.note_zh!,
+        }
+      : {}),
+  }));
+
+const pinCheckItem = z
+  .strictObject({
+    group: text(80).min(1),
+    endpoint: text(120).min(1),
+    pin: text(60).min(1),
+    signal: text(120).min(1),
+    note_zh: text(500).optional(),
+    note_en: text(500).optional(),
+  })
+  .transform((v) => ({
+    ...v,
+    ...(v.note_zh || v.note_en
+      ? {
+          note_zh: v.note_zh || v.note_en!,
+          note_en: v.note_en || v.note_zh!,
+        }
+      : {}),
+  }));
+
+const qcGateItem = z
+  .strictObject({
+    gate: text(40).min(1),
+    title_zh: text(160).optional(),
+    title_en: text(160).optional(),
+    criteria_zh: text(1000).optional(),
+    criteria_en: text(1000).optional(),
+    status: z.enum(['design_verified', 'bench_pending', 'pass']).optional(),
+  })
+  .refine((v) => v.title_zh || v.title_en, 'title_zh or title_en is required')
+  .refine((v) => v.criteria_zh || v.criteria_en, 'criteria_zh or criteria_en is required')
+  .transform((v) => ({
+    ...v,
+    title_zh: v.title_zh || v.title_en!,
+    title_en: v.title_en || v.title_zh!,
+    criteria_zh: v.criteria_zh || v.criteria_en!,
+    criteria_en: v.criteria_en || v.criteria_zh!,
+  }));
+
+export const engineeringSpecInput = z.strictObject({
+  scene_previews: z.array(scenePreviewItem).max(30).optional(),
+  pcb: pcbSpecSchema.optional(),
+  assembly_gallery: z.array(assemblyGalleryItem).max(40).optional(),
+  wiring_routes: z.array(wiringRouteItem).max(200).optional(),
+  pin_check: z.array(pinCheckItem).max(400).optional(),
+  qc_gates: z.array(qcGateItem).max(40).optional(),
+});
 
 const assemblyStep = z
   .strictObject({
@@ -121,13 +331,14 @@ const projectShape = {
   description_en: text(5000).optional(),
   category: z.enum(CATEGORIES),
   phases: phases.default(() => PHASE_KEYS.map(emptyPhase)),
-  bom: z.array(bomItem).max(200).default([]),
+  bom: z.array(bomItem).max(300).default([]),
   cost_estimate: z.number().min(0).max(100_000_000).optional().describe('CNY. Defaults to the BOM total'),
   difficulty: z.number().int().min(1).max(5).default(3),
   github_url: githubUrl.optional(),
   thumbnail: assetUrl.optional(),
   license: license.optional().transform((v) => v ?? 'MIT'),
   author_name: authorName.optional(),
+  engineering_spec: engineeringSpecInput.nullable().optional().describe('Structured engineering workbench specification (PCB, scene previews, assembly gallery, wiring, pin check, QC gates)'),
 };
 
 const hasTitle = (v: { title_zh?: string; title_en?: string }) => Boolean(v.title_zh || v.title_en);
@@ -152,13 +363,14 @@ export const updateProjectInput = z.strictObject({
   description_en: text(5000).optional(),
   category: z.enum(CATEGORIES).optional(),
   phases: partialPhases.optional().describe('Phases to update (matched by phase key; omitted phases keep existing data)'),
-  bom: z.array(bomItem).max(200).optional(),
+  bom: z.array(bomItem).max(300).optional(),
   cost_estimate: z.number().min(0).max(100_000_000).optional(),
   difficulty: z.number().int().min(1).max(5).optional(),
   github_url: githubUrl.nullable().optional(),
   thumbnail: assetUrl.nullable().optional(),
   license: text(60).min(1).optional(),
   author_name: authorName.nullable().optional(),
+  engineering_spec: engineeringSpecInput.nullable().optional(),
 });
 
 export const deleteProjectInput = z.strictObject({ project: ref });
@@ -181,6 +393,7 @@ export const getProjectInput = z.strictObject({ project: ref });
 export const listProjectsInput = z.strictObject({
   category: z.enum(CATEGORIES).optional(),
   query: text(200).optional().describe('Matches titles and descriptions in both languages'),
+  feature: z.enum(ENGINEERING_FILTERS).optional().describe('Filter by engineering capability: lceda_pcb, assembly_gallery, or scene_previews'),
   limit: z.number().int().min(1).max(100).default(24),
   offset: z.number().int().min(0).default(0),
   sort: z.enum(SORT_OPTIONS).default('newest'),
@@ -200,9 +413,9 @@ export const forkProjectInput = z.strictObject({
 export const whoamiInput = z.strictObject({});
 
 export const uploadAssetInput = z.strictObject({
-  kind: z.enum(ASSET_KINDS).describe('Asset category: thumb, model, or file'),
+  kind: z.enum(ASSET_KINDS).describe('Asset category: thumb, model, file, or image'),
   filename: text(160).min(1).describe('Original filename including extension'),
-  content_base64: z.string().min(1).describe('Base64-encoded file bytes (decoded max 6 MB; use POST /api/assets up to 50 MB)'),
+  content_base64: z.string().min(1).describe('Base64-encoded file bytes (decoded max 6 MB; use POST /api/assets up to 50 MB, or 15 MB for image)'),
 });
 
 export const issueCredentialInput = z.strictObject({
@@ -248,6 +461,13 @@ export type Project = {
   author_name: string | null;
   credential_id: string | null;
   license: string;
+  engineering_spec: EngineeringSpec | null;
+  has_lceda_pcb: boolean;
+  has_assembly_gallery: boolean;
+  has_scene_previews: boolean;
 };
 
+export type ProjectListItem = Omit<Project, 'engineering_spec'>;
+
 export type SortKey = SortOption;
+export type EngineeringFilterKey = EngineeringFilter;

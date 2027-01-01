@@ -1,4 +1,4 @@
-import { ASSET_KINDS, MAX_MULTIPART_BYTES, saveAsset, type AssetKind } from '@/lib/assets.ts';
+import { ASSET_KINDS, MAX_IMAGE_BYTES, MAX_MULTIPART_BYTES, saveAsset, type AssetKind } from '@/lib/assets.ts';
 import { authenticateBearer } from '@/lib/credentials.ts';
 import { getDb } from '@/lib/db.ts';
 
@@ -38,25 +38,30 @@ export async function POST(request: Request) {
   const kindRaw = String(form.get('kind') ?? '').trim();
   if (!(ASSET_KINDS as readonly string[]).includes(kindRaw)) {
     return Response.json(
-      { error: 'Field "kind" must be one of thumb, model, file' },
+      { error: 'Field "kind" must be one of thumb, model, file, image' },
       { status: 400, headers: NO_STORE },
     );
   }
+  const kind = kindRaw as AssetKind;
+  const maxBytes = kind === 'image' ? MAX_IMAGE_BYTES : MAX_MULTIPART_BYTES;
 
   const file = form.get('file');
   if (!(file instanceof File)) {
     return Response.json({ error: 'Field "file" must be a file upload' }, { status: 400, headers: NO_STORE });
   }
-  if (file.size > MAX_MULTIPART_BYTES) {
-    return Response.json({ error: 'File exceeds 50 MB limit' }, { status: 413, headers: NO_STORE });
+  if (file.size > maxBytes) {
+    return Response.json(
+      { error: `File exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit` },
+      { status: 413, headers: NO_STORE },
+    );
   }
 
   const data = Buffer.from(await file.arrayBuffer());
   const saved = saveAsset({
-    kind: kindRaw as AssetKind,
+    kind,
     filename: file.name || 'upload.bin',
     data,
-    maxBytes: MAX_MULTIPART_BYTES,
+    maxBytes,
   });
   if (!saved.ok) {
     return Response.json({ error: saved.error }, { status: saved.status, headers: NO_STORE });

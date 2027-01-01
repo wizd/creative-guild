@@ -1,33 +1,74 @@
 import { randomUUID } from 'node:crypto';
 import type { AuthPrincipal } from './credentials.ts';
 import type { Db } from './db.ts';
+import { computeEngineeringFlags, type EngineeringSpec } from './engineering.ts';
 import {
   CATEGORIES,
+  ENGINEERING_FILTERS,
   PHASE_KEYS,
   emptyPhase,
   type BomItem,
   type Category,
   type CreateProjectInput,
+  type EngineeringFilter,
   type ForkProjectInput,
   type ImportRecord,
   type ListProjectsInput,
   type Project,
+  type ProjectListItem,
   type SortOption,
   type UpdateProjectInput,
   type UpsertProjectInput,
 } from './schema.ts';
 
-type Row = Omit<Project, 'phases' | 'bom'> & { phases: string; bom: string };
+type DbColumns = Omit<Project, 'phases' | 'bom' | 'engineering_spec' | 'has_lceda_pcb' | 'has_assembly_gallery' | 'has_scene_previews'> & {
+  phases: string;
+  bom: string;
+  engineering_spec: string | null;
+};
 
-const fromRow = (row: Row): Project => ({
-  ...row,
-  phases: JSON.parse(row.phases),
-  bom: JSON.parse(row.bom),
-  author_name: row.author_name ?? null,
-  credential_id: row.credential_id ?? null,
-  license: row.license || 'MIT',
-  updated_at: row.updated_at ?? null,
-});
+type Row = Omit<DbColumns, 'engineering_spec'> & { engineering_spec?: string | null };
+
+const fromRow = (row: Row): Project => {
+  let engineering_spec: EngineeringSpec | null = null;
+  if (typeof row.engineering_spec === 'string' && row.engineering_spec.trim()) {
+    try {
+      engineering_spec = JSON.parse(row.engineering_spec) as EngineeringSpec;
+    } catch {
+      engineering_spec = null;
+    }
+  }
+  const flags = computeEngineeringFlags(engineering_spec);
+  return {
+    id: row.id,
+    slug: row.slug,
+    title_zh: row.title_zh,
+    title_en: row.title_en,
+    description_zh: row.description_zh,
+    description_en: row.description_en,
+    category: row.category,
+    phases: JSON.parse(row.phases),
+    bom: JSON.parse(row.bom),
+    cost_estimate: row.cost_estimate,
+    difficulty: row.difficulty,
+    github_url: row.github_url ?? null,
+    thumbnail: row.thumbnail ?? null,
+    created_at: row.created_at,
+    updated_at: row.updated_at ?? null,
+    forked_from: row.forked_from ?? null,
+    forked_phase: row.forked_phase ?? null,
+    author_name: row.author_name ?? null,
+    credential_id: row.credential_id ?? null,
+    license: row.license || 'MIT',
+    engineering_spec,
+    ...flags,
+  };
+};
+
+export function toProjectListItem(project: Project): ProjectListItem {
+  const { engineering_spec: _omit, ...rest } = project;
+  return rest;
+}
 
 export const bomTotal = (bom: BomItem[]) =>
   Math.round(bom.reduce((sum, item) => sum + item.qty * item.unit_price, 0) * 100) / 100;
@@ -50,7 +91,27 @@ function freeSlug(db: Db, wanted: string) {
   return slug;
 }
 
-function filter({ category, query }: { category?: Category; query?: string }) {
+const FEATURE_SQL: Record<EngineeringFilter, string> = {
+  lceda_pcb: `(engineering_spec IS NOT NULL AND json_type(engineering_spec, '$.pcb') = 'object' AND (
+    json_extract(engineering_spec, '$.pcb.fab_ready') = 1
+    OR json_extract(engineering_spec, '$.pcb.lceda_url') IS NOT NULL
+    OR COALESCE(json_array_length(engineering_spec, '$.pcb.images'), 0) > 0
+    OR COALESCE(json_array_length(engineering_spec, '$.pcb.fab_files'), 0) > 0
+    OR json_extract(engineering_spec, '$.pcb.eda_tool') IS NOT NULL
+  ))`,
+  assembly_gallery: `(engineering_spec IS NOT NULL AND COALESCE(json_array_length(engineering_spec, '$.assembly_gallery'), 0) > 0)`,
+  scene_previews: `(engineering_spec IS NOT NULL AND COALESCE(json_array_length(engineering_spec, '$.scene_previews'), 0) > 0)`,
+};
+
+function filter({
+  category,
+  query,
+  feature,
+}: {
+  category?: Category;
+  query?: string;
+  feature?: EngineeringFilter;
+}) {
   const where: string[] = [];
   const params: Record<string, string> = {};
   if (category) {
@@ -61,6 +122,9 @@ function filter({ category, query }: { category?: Category; query?: string }) {
     params.like = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
     const columns = ['title_zh', 'title_en', 'description_zh', 'description_en', 'author_name'];
     where.push(`(${columns.map((c) => `COALESCE(${c}, '') LIKE @like ESCAPE '\\'`).join(' OR ')})`);
+  }
+  if (feature) {
+    where.push(FEATURE_SQL[feature]);
   }
   return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
 }
@@ -81,14 +145,24 @@ export function listProjects(db: Db, input: ListProjectsInput) {
   return { projects: rows.map(fromRow), total };
 }
 
-export function countByCategory(db: Db, query?: string): Record<Category, number> {
-  const { sql, params } = filter({ query });
+export function countByCategory(db: Db, query?: string, feature?: EngineeringFilter): Record<Category, number> {
+  const { sql, params } = filter({ query, feature });
   const rows = db
     .prepare(`SELECT category, count(*) AS n FROM projects ${sql} GROUP BY category`)
     .all(params) as { category: Category; n: number }[];
   const counts = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
   for (const { category, n } of rows) counts[category] = n;
   return counts;
+}
+
+export function countByFeature(db: Db, category?: Category, query?: string): Record<EngineeringFilter, number> {
+  const result = {} as Record<EngineeringFilter, number>;
+  for (const f of ENGINEERING_FILTERS) {
+    const { sql, params } = filter({ category, query, feature: f });
+    const row = db.prepare(`SELECT count(*) AS n FROM projects ${sql}`).get(params) as { n: number };
+    result[f] = row.n;
+  }
+  return result;
 }
 
 export function getProject(db: Db, idOrSlug: string): Project | null {
@@ -101,7 +175,29 @@ export function listForks(db: Db, id: string): Project[] {
 }
 
 function save(db: Db, project: Project) {
-  const row: Row = { ...project, phases: JSON.stringify(project.phases), bom: JSON.stringify(project.bom) };
+  const row: DbColumns = {
+    id: project.id,
+    slug: project.slug,
+    title_zh: project.title_zh,
+    title_en: project.title_en,
+    description_zh: project.description_zh,
+    description_en: project.description_en,
+    category: project.category,
+    phases: JSON.stringify(project.phases),
+    bom: JSON.stringify(project.bom),
+    cost_estimate: project.cost_estimate,
+    difficulty: project.difficulty,
+    github_url: project.github_url,
+    thumbnail: project.thumbnail,
+    created_at: project.created_at,
+    updated_at: project.updated_at,
+    forked_from: project.forked_from,
+    forked_phase: project.forked_phase,
+    author_name: project.author_name,
+    credential_id: project.credential_id,
+    license: project.license,
+    engineering_spec: project.engineering_spec ? JSON.stringify(project.engineering_spec) : null,
+  };
   const columns = Object.keys(row);
   const updates = columns.filter((c) => c !== 'id' && c !== 'slug').map((c) => `${c} = excluded.${c}`);
   db.prepare(
@@ -122,6 +218,8 @@ export function canMutateProject(project: Project, actor: ProjectActor): boolean
 
 function toProject(input: CreateProjectInput, slug: string, actor?: ProjectActor): Project {
   const now = new Date().toISOString();
+  const engineering_spec = input.engineering_spec ?? null;
+  const flags = computeEngineeringFlags(engineering_spec);
   return {
     id: randomUUID(),
     slug,
@@ -143,6 +241,8 @@ function toProject(input: CreateProjectInput, slug: string, actor?: ProjectActor
     author_name: input.author_name ?? actor?.author_name ?? null,
     credential_id: actor?.credential_id ?? null,
     license: input.license ?? 'MIT',
+    engineering_spec,
+    ...flags,
   };
 }
 
@@ -172,6 +272,8 @@ export function upsertProject(
       if (!canMutateProject(existing, actor)) {
         return { ok: false as const, reason: 'forbidden' as const };
       }
+      const nextSpec = input.engineering_spec !== undefined ? input.engineering_spec : existing.engineering_spec;
+      const flags = computeEngineeringFlags(nextSpec);
       const updated = toProject(input, existing.slug, actor);
       updated.id = existing.id;
       updated.created_at = existing.created_at;
@@ -180,6 +282,10 @@ export function upsertProject(
       updated.forked_phase = existing.forked_phase;
       updated.credential_id = existing.credential_id ?? actor.credential_id ?? null;
       updated.author_name = input.author_name ?? existing.author_name ?? actor.author_name ?? null;
+      updated.engineering_spec = nextSpec;
+      updated.has_lceda_pcb = flags.has_lceda_pcb;
+      updated.has_assembly_gallery = flags.has_assembly_gallery;
+      updated.has_scene_previews = flags.has_scene_previews;
       save(db, updated);
       return { ok: true as const, project: updated, created: false };
     })
@@ -214,6 +320,9 @@ export function updateProject(
             ? bomTotal(nextBom)
             : existing.cost_estimate;
 
+      const nextSpec = input.engineering_spec !== undefined ? input.engineering_spec : existing.engineering_spec;
+      const flags = computeEngineeringFlags(nextSpec);
+
       const updated: Project = {
         ...existing,
         title_zh: input.title_zh ?? existing.title_zh,
@@ -229,6 +338,8 @@ export function updateProject(
         thumbnail: input.thumbnail !== undefined ? input.thumbnail : existing.thumbnail,
         license: input.license ?? existing.license,
         author_name: input.author_name !== undefined ? input.author_name : existing.author_name,
+        engineering_spec: nextSpec,
+        ...flags,
         updated_at: new Date().toISOString(),
       };
       save(db, updated);
@@ -299,6 +410,10 @@ export function importProjects(db: Db, records: ImportRecord[]) {
       project.credential_id = existing?.credential_id ?? null;
       project.author_name = record.author_name ?? existing?.author_name ?? null;
       project.license = record.license ?? existing?.license ?? 'MIT';
+      if (record.engineering_spec === undefined && existing?.engineering_spec) {
+        project.engineering_spec = existing.engineering_spec;
+        Object.assign(project, computeEngineeringFlags(project.engineering_spec));
+      }
       if (record.forked_from) {
         const parent = getProject(db, record.forked_from);
         if (!parent) throw new Error(`${record.slug}: forked_from "${record.forked_from}" not found`);

@@ -54,7 +54,7 @@ docker run --rm --user 0:0 \
   -e "BACKUP_NAME=${backup_name}" \
   "$image:next" \
   sh -eu -c '
-    mkdir -p /app/data/db /app/data/uploads/thumbs /app/data/uploads/models /app/data/uploads/files
+    mkdir -p /app/data/db /app/data/uploads/thumbs /app/data/uploads/models /app/data/uploads/files /app/data/uploads/images
     if [ ! -f /app/data/db/guild.db ]; then
       if [ -n "${BACKUP_NAME}" ] && [ -f "/legacy-backups/${BACKUP_NAME}" ]; then
         cp -p "/legacy-backups/${BACKUP_NAME}" /app/data/db/guild.db

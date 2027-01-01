@@ -3,16 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ASSET_DIRS, ensureDataDirs, uploadDir, type AssetDir } from './storage.ts';
 
-export const ASSET_KINDS = ['thumb', 'model', 'file'] as const;
+export const ASSET_KINDS = ['thumb', 'model', 'file', 'image'] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 export const KIND_TO_DIR: Record<AssetKind, AssetDir> = {
   thumb: 'thumbs',
   model: 'models',
   file: 'files',
+  image: 'images',
 };
 
 export const MAX_MULTIPART_BYTES = 50 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_MCP_ASSET_BYTES = 6 * 1024 * 1024;
 
 export const EXT_MIME: Record<string, string> = {
@@ -20,6 +22,7 @@ export const EXT_MIME: Record<string, string> = {
   jpeg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
+  svg: 'image/svg+xml',
   stl: 'model/stl',
   glb: 'model/gltf-binary',
   gltf: 'model/gltf+json',
@@ -34,6 +37,7 @@ export const EXT_MIME: Record<string, string> = {
 
 const KIND_EXTS: Record<AssetKind, ReadonlySet<string>> = {
   thumb: new Set(['jpg', 'jpeg', 'png', 'webp']),
+  image: new Set(['jpg', 'jpeg', 'png', 'webp', 'svg']),
   model: new Set(['stl', 'glb', 'gltf', '3mf', 'step']),
   file: new Set(Object.keys(EXT_MIME)),
 };
@@ -81,6 +85,17 @@ export function validateMagicBytes(ext: string, buf: Buffer): { ok: true } | { o
         buf.subarray(8, 12).toString('ascii') === 'WEBP'
         ? { ok: true }
         : { ok: false, error: 'Invalid WebP header' };
+    case 'svg': {
+      if (!isValidUtf8Text(buf)) return { ok: false, error: 'SVG must be valid UTF-8 text' };
+      const text = buf.toString('utf8').replace(/^﻿/, '').trimStart();
+      if (!/^(?:<\?xml[\s\S]*?\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(text)) {
+        return { ok: false, error: 'Invalid SVG root element' };
+      }
+      if (/<script\b|<foreignObject\b|\bon[a-z]+\s*=|javascript:|data:text\/html/i.test(text)) {
+        return { ok: false, error: 'SVG contains disallowed active content' };
+      }
+      return { ok: true };
+    }
     case 'glb':
       return buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'glTF'
         ? { ok: true }
@@ -180,7 +195,7 @@ export function saveAsset(input: {
   baseDir?: string;
 }): { ok: true; asset: SavedAsset } | { ok: false; error: string; status: number } {
   if (!ASSET_KINDS.includes(input.kind)) {
-    return { ok: false, error: 'kind must be one of thumb, model, file', status: 400 };
+    return { ok: false, error: 'kind must be one of thumb, model, file, image', status: 400 };
   }
   if (input.data.length === 0) {
     return { ok: false, error: 'File is empty', status: 400 };

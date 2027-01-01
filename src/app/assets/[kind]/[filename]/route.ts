@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 type Context = { params: Promise<{ kind: string; filename: string }> };
 
-function buildHeaders(mime: string, size: number, etag: string): Record<string, string> {
+function buildHeaders(mime: string, ext: string, size: number, etag: string): Record<string, string> {
   return {
     'Content-Type': mime,
     'Content-Length': String(size),
@@ -15,6 +15,7 @@ function buildHeaders(mime: string, size: number, etag: string): Record<string, 
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
     'X-Content-Type-Options': 'nosniff',
+    ...(ext === 'svg' ? { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" } : {}),
   };
 }
 
@@ -41,7 +42,7 @@ export async function GET(request: Request, { params }: Context) {
       headers: { 'Cache-Control': 'no-store' },
     });
   }
-  const headers = buildHeaders(found.resolved.mime, found.stat.size, found.etag);
+  const headers = buildHeaders(found.resolved.mime, found.resolved.ext, found.stat.size, found.etag);
   if (request.headers.get('if-none-match') === found.etag) {
     return new Response(null, { status: 304, headers });
   }
@@ -58,7 +59,7 @@ export async function HEAD(_request: Request, { params }: Context) {
   }
   return new Response(null, {
     status: 200,
-    headers: buildHeaders(found.resolved.mime, found.stat.size, found.etag),
+    headers: buildHeaders(found.resolved.mime, found.resolved.ext, found.stat.size, found.etag),
   });
 }
 

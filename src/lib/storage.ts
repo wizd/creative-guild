@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const ASSET_DIRS = ['thumbs', 'models', 'files'] as const;
+export const ASSET_DIRS = ['thumbs', 'models', 'files', 'images'] as const;
 export type AssetDir = (typeof ASSET_DIRS)[number];
 
 export const dataDir = () => process.env.DATA_DIR || './var';
