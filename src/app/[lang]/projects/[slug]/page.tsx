@@ -6,12 +6,14 @@ import { BomWorkbench } from '@/components/bom-workbench.tsx';
 import { CATEGORY_COLOR, CategoryTag } from '@/components/category-tag.tsx';
 import { EngineeringWorkbench } from '@/components/engineering-workbench.tsx';
 import { Difficulty, ForkIcon } from '@/components/icons.tsx';
+import { ManufacturingWorkbench } from '@/components/manufacturing-workbench.tsx';
 import { SectionAnchorNav, type AnchorItem } from '@/components/section-anchor-nav.tsx';
 import { StlViewer } from '@/components/stl-viewer.tsx';
 import { Thumb } from '@/components/thumb.tsx';
 import { getDb } from '@/lib/db.ts';
 import { hasAnyEngineeringContent, sortPcbImages, type EngineeringSpec } from '@/lib/engineering.ts';
 import { formatCost, formatDate, getDict, isLang, pick, type Dict, type Lang } from '@/lib/i18n.ts';
+import { shouldShowManufacturingWorkbench } from '@/lib/manufacture.ts';
 import { getProject, listForks } from '@/lib/projects.ts';
 import type { Phase, PhaseKey, PhaseStatus, Project } from '@/lib/schema.ts';
 
@@ -229,6 +231,7 @@ export default async function ProjectPage({ params }: Props) {
   const latest = project.phases.findLast((p) => p.status !== 'planned') ?? project.phases[0];
   const spec = project.engineering_spec;
   const showEngineering = hasAnyEngineeringContent(spec);
+  const showManufacture = shouldShowManufacturingWorkbench(project);
 
   const hasAssemblyWorkbench = Boolean(
     spec &&
@@ -262,6 +265,9 @@ export default async function ProjectPage({ params }: Props) {
     anchors.push({ id: 'software-ui', label: t.anchorSoftwareUi });
   }
   anchors.push({ id: 'bom', label: t.anchorBom });
+  if (showManufacture) {
+    anchors.push({ id: 'order-manufacture', label: t.anchorOrderManufacture });
+  }
   anchors.push({ id: 'phases-downloads', label: t.anchorPhases });
 
   return (
@@ -385,6 +391,11 @@ export default async function ProjectPage({ params }: Props) {
               <ForkIcon />
               {t.forkProject}
             </Link>
+            {showManufacture && (
+              <a href="#order-manufacture" className="btn-line">
+                {t.orderPartsCta} ↓
+              </a>
+            )}
             {spec?.pcb?.lceda_url && (
               <a
                 href={spec.pcb.lceda_url}
@@ -419,6 +430,8 @@ export default async function ProjectPage({ params }: Props) {
           <EngineeringWorkbench spec={spec} lang={lang} />
         </div>
       )}
+
+      {showManufacture && <ManufacturingWorkbench project={project} lang={lang} />}
 
       {isEngineeringBom ? (
         <>

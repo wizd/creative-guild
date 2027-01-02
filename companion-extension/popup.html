@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Creative Guild Order Companion</title>
+    <style>
+      body {
+        width: 320px;
+        margin: 0;
+        padding: 14px;
+        background: #0b1d18;
+        color: #e5eeea;
+        font: 13px/1.5 system-ui, -apple-system, sans-serif;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 15px;
+        color: #6fd4b5;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #163b31;
+        color: #a7f3d0;
+        font-size: 11px;
+        margin-bottom: 10px;
+      }
+      .card {
+        background: #112a23;
+        border: 1px solid #26463c;
+        border-radius: 10px;
+        padding: 10px;
+        margin-bottom: 10px;
+      }
+      .muted {
+        color: #9ab0a7;
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      a.btn,
+      button.btn {
+        flex: 1;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        padding: 7px 10px;
+        border-radius: 7px;
+        border: 1px solid #2e6555;
+        background: #15362d;
+        color: #e5eeea;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      a.btn-primary {
+        background: #54c7a5;
+        border-color: #54c7a5;
+        color: #06211a;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Creative Guild Order Companion</h1>
+    <div class="badge">Manifest V3 · Zero-Trust</div>
+    <div class="card" id="handoff-card">
+      <div class="muted">Checking active handoff…</div>
+    </div>
+    <div class="card">
+      <strong>Zero-Trust Privacy Notice</strong>
+      <p class="muted" style="margin: 4px 0 0">
+        Only uses <code>storage</code> permission on guild.vcorp.ai, xometry.com, mfg.com, and thomasnet.com.
+        Never reads passwords or cookies, never bypasses CAPTCHA, and never auto-clicks checkout or submit buttons.
+      </p>
+    </div>
+    <div class="row">
+      <a class="btn btn-primary" href="https://guild.vcorp.ai/zh/manufacture" target="_blank" rel="noopener noreferrer">
+        Open Manufacture Hub
+      </a>
+      <button class="btn" id="clear-btn" type="button">Clear Handoff</button>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

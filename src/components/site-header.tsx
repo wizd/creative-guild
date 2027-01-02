@@ -3,13 +3,14 @@ import { Suspense } from 'react';
 import { getDict, type Lang } from '@/lib/i18n.ts';
 import { LangSwitch, ThemeToggle } from './header-controls.tsx';
 import { LogoMark, SearchIcon } from './icons.tsx';
+import { ManufactureNavLink } from './order-guide-bar.tsx';
 import { SearchInput } from './search-input.tsx';
 
 export function SiteHeader({ lang }: { lang: Lang }) {
   const t = getDict(lang);
   return (
     <header className="border-b border-line bg-sheet">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:gap-x-4 sm:px-6">
         <Link href={`/${lang}`} className="flex min-h-11 items-center gap-2.5 font-display text-2xl font-semibold">
           <LogoMark />
           {t.brand}
@@ -26,7 +27,8 @@ export function SiteHeader({ lang }: { lang: Lang }) {
         >
           <SearchInput lang={lang} placeholder={t.searchPlaceholder} submitLabel={t.search} />
         </Suspense>
-        <div className="ml-auto flex items-center sm:ml-0">
+        <div className="ml-auto flex items-center gap-0.5 sm:ml-0">
+          <ManufactureNavLink lang={lang} label={t.manufacture} />
           <Suspense>
             <LangSwitch lang={lang} label={t.otherLang} />
           </Suspense>

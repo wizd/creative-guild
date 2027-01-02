@@ -573,7 +573,8 @@ try {
       // 2. Verify detail page desktop workbench
       await desktop.goto(`${BASE}/zh/projects/${testSlug}`);
       await desktop.getByTestId('engineering-anchor-nav').waitFor();
-      assert.equal(await desktop.getByTestId('engineering-anchor-nav').getByRole('link').count(), 8);
+      assert.equal(await desktop.getByTestId('engineering-anchor-nav').getByRole('link').count(), 9);
+      await desktop.getByTestId('manufacturing-workbench').waitFor();
       await desktop.getByTestId('model-gallery-section').waitFor();
       await desktop.getByTestId('software-ui-section').waitFor();
       await desktop.getByTestId('phase-visuals-design').waitFor();
@@ -674,6 +675,104 @@ try {
       await noSideways(page);
     });
   }
+
+  await step('US manufacturing workbench, RFQ pack API, /manufacture hub, persistent OrderGuideBar, and companion extension ZIP', async () => {
+    const mfgPage = await open();
+    // 1. Project page #order-manufacture workbench
+    await mfgPage.goto(`${BASE}/zh/projects/${sampleProject.slug}`);
+    const workbench = mfgPage.getByTestId('manufacturing-workbench');
+    await workbench.waitFor();
+    await workbench.getByTestId('platform-card-xometry').waitFor();
+    await workbench.getByTestId('platform-card-mfg').waitFor();
+    await workbench.getByTestId('platform-card-thomasnet').waitFor();
+    await workbench.getByTestId('platform-card-mfg').click();
+    await workbench.getByTestId('platform-card-xometry').click();
+    await shot(mfgPage, '18-project-manufacture-workbench');
+
+    // 2. RFQ pack manifest & ZIP download endpoints return HTTP 200
+    const manifestRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/rfq-pack?platform=xometry&format=manifest`);
+    assert.equal(manifestRes.status, 200);
+    assert.match(manifestRes.headers.get('cache-control') || '', /no-store/);
+    const manifestJson = await manifestRes.json();
+    assert.equal(manifestJson.platform.id, 'xometry');
+    assert.equal(/[一-鿿]/.test(manifestJson.englishRfqBrief), false, 'RFQ brief must be 100% pure English');
+
+    const badPlatRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/rfq-pack?platform=invalid&format=manifest`);
+    assert.equal(badPlatRes.status, 400);
+
+    const zipRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/rfq-pack?platform=xometry&qty=5`);
+    assert.equal(zipRes.status, 200);
+    assert.match(zipRes.headers.get('content-type') || '', /application\/zip/);
+    const zipBytes = Buffer.from(await zipRes.arrayBuffer());
+    assert.equal(zipBytes.readUInt32LE(0), 0x04034b50, 'RFQ pack must be a valid PKZIP archive');
+
+    // 3. Companion extension ZIP download endpoint returns HTTP 200 valid PKZIP
+    const extRes = await fetch(`${BASE}/api/companion/extension.zip`);
+    assert.equal(extRes.status, 200);
+    assert.match(extRes.headers.get('content-type') || '', /application\/zip/);
+    const extBytes = Buffer.from(await extRes.arrayBuffer());
+    assert.equal(extBytes.readUInt32LE(0), 0x04034b50, 'Companion extension must be a valid PKZIP archive');
+
+    // 4. /zh/manufacture and /en/manufacture bidirectional rendering + prefs persistence + domain allowlist
+    await mfgPage.goto(`${BASE}/en/manufacture`);
+    await mfgPage.getByRole('heading', { level: 1, name: /Manufacturing Order/ }).waitFor();
+    await noSideways(mfgPage);
+
+    await mfgPage.goto(`${BASE}/zh/manufacture`);
+    await mfgPage.getByRole('heading', { level: 1, name: /制造下单与持续指引中心/ }).waitFor();
+    await mfgPage.getByTestId('download-companion-zip-btn').waitFor();
+    await mfgPage.getByTestId('bookmarklet-drag-link').waitFor();
+    await noSideways(mfgPage);
+
+    // Reject invalid non-mfg.com Private RFQ URL
+    await mfgPage.getByTestId('mfg-private-url-input').fill('https://evil.example.com/phish');
+    await mfgPage.getByTestId('save-prefs-btn').click();
+    await mfgPage.getByTestId('mfg-url-error').waitFor();
+
+    // Save valid preferences + account status and verify persistence across reload
+    await mfgPage.getByTestId('account-status-xometry').selectOption('logged_in');
+    await mfgPage.getByTestId('mfg-private-url-input').fill('https://app.mfg.com/rfq/private/demo-shop');
+    await mfgPage.getByTestId('default-zip-input').fill('94107');
+    await mfgPage.getByTestId('save-prefs-btn').click();
+    await mfgPage.getByTestId('prefs-saved-msg').waitFor();
+
+    // Create a tracked order -> verify persistent OrderGuideBar survives navigation & reload
+    await mfgPage.getByTestId('create-quick-order-btn').click();
+    await mfgPage.getByTestId('tracked-order-card').first().waitFor();
+    await mfgPage.getByTestId('order-guide-bar').waitFor();
+    await shot(mfgPage, '19-manufacture-hub-zh');
+
+    await mfgPage.reload();
+    await mfgPage.locator('[data-testid="manufacture-hub"][data-hydrated="true"]').waitFor();
+    await mfgPage.getByTestId('order-guide-bar').waitFor();
+    await mfgPage.getByTestId('nav-manufacture-badge').waitFor();
+    assert.equal(await mfgPage.getByTestId('account-status-xometry').inputValue(), 'logged_in');
+    assert.equal(await mfgPage.getByTestId('mfg-private-url-input').inputValue(), 'https://app.mfg.com/rfq/private/demo-shop');
+
+    // Test extension quote callback ?log_order=<id>&quote_url=<encoded>
+    const createdOrderId = await mfgPage.evaluate(() => {
+      const list = JSON.parse(localStorage.getItem('cg_mfg_orders_v1') || '[]');
+      return list[0]?.id || '';
+    });
+    assert.ok(createdOrderId, 'Expected tracked order id in localStorage');
+    await mfgPage.goto(
+      `${BASE}/zh/manufacture?log_order=${encodeURIComponent(createdOrderId)}&quote_url=${encodeURIComponent('https://www.xometry.com/quoting/quote/demo-123')}`,
+    );
+    await mfgPage.getByTestId('hub-status-banner').waitFor();
+
+    // Navigate back to home page -> OrderGuideBar still visible across pages!
+    await mfgPage.goto(`${BASE}/zh`);
+    await mfgPage.getByTestId('order-guide-bar').waitFor();
+    await mfgPage.getByText(/继续您的制造下单指引/).waitFor();
+
+    // Mobile 375px check on /zh/manufacture (zero sideways scroll)
+    const mfgPhone = await open({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true });
+    await mfgPhone.goto(`${BASE}/zh/manufacture`);
+    await mfgPhone.getByRole('heading', { level: 1, name: /制造下单与持续指引中心/ }).waitFor();
+    await noSideways(mfgPhone);
+    await mfgPhone.context().close();
+    await mfgPage.context().close();
+  });
 
   assert.deepEqual(problems, [], 'console and page errors');
 

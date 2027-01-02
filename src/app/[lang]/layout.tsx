@@ -6,6 +6,7 @@ import '../globals.css';
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { OrderGuideBar } from '@/components/order-guide-bar.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
 import { getDict, isLang } from '@/lib/i18n.ts';
 import { siteUrl } from '@/lib/site.ts';
@@ -55,11 +56,17 @@ export default async function RootLayout({ children, params }: Props) {
         <footer className="border-t border-line">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 px-4 py-4 text-soft sm:px-6">
             <span>{t.brand}</span>
-            <Link href={`/${lang}/agents`} className="inline-flex min-h-11 items-center text-link hover:underline">
-              {t.agents}
-            </Link>
+            <div className="flex flex-wrap items-center gap-x-5">
+              <Link href={`/${lang}/manufacture`} className="inline-flex min-h-11 items-center text-link hover:underline">
+                {t.manufacture}
+              </Link>
+              <Link href={`/${lang}/agents`} className="inline-flex min-h-11 items-center text-link hover:underline">
+                {t.agents}
+              </Link>
+            </div>
           </div>
         </footer>
+        <OrderGuideBar lang={lang} />
       </body>
     </html>
   );
