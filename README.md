@@ -19,8 +19,8 @@ A fully dynamic, open-source bilingual maker project sharing platform built with
 | ![创客公会首页与工程筛选](docs/images/01-home-filters.png) | ![3D 模型交互预览与多视图画廊](docs/images/02-3d-model-preview.png) |
 | **3D PCB 立体展台与嘉立创真板 / 3D PCB Showcase** | **分步工程装配图集与逐针表 / Step-by-Step Assembly Gallery** |
 | ![执行力小达人 V1 3D PCB 展台](docs/images/03-pcb-3d-showcase.png) | ![#91 HaloThermostat 分步工程装配图集](docs/images/04-assembly-gallery.png) |
-| **项目页美国制造平台直接下单工作台 / Direct US Manufacturing Workbench** | **制造下单与持续指引中心 / Manufacture Hub & Persistent Guide Bar** |
-| ![电影镜头跟焦器项目页美国制造下单工作台](docs/images/06-manufacture-workbench.png) | ![制造下单与持续指引中心与悬浮指引条](docs/images/07-manufacture-hub.png) |
+| **项目页 5 阶段全链路多出口工作台 / 5-Stage Full-Lifecycle Multi-Outlet Workbench** | **全链路制造与上架出口中心 / Full-Lifecycle Outlets Hub & Persistent Guide Bar** |
+| ![执行力小达人项目页 5 阶段全链路多出口工作台与 PCB 验真门禁](docs/images/06-manufacture-workbench.png) | ![全链路制造与上架出口中心、104 项目规划器与悬浮指引条](docs/images/07-manufacture-hub.png) |
 
 **软件界面与控制台画廊 / Software UI & Console Previews（Desktop · Mobile · OLED · Hardware）**
 
@@ -28,7 +28,7 @@ A fully dynamic, open-source bilingual maker project sharing platform built with
 
 ## 核心特性 / Features
 
-- **美国制造业平台直接/辅助下单与持续指引 / US Manufacturing Direct Order & Guide Hub (`/[lang]/manufacture`)**: 原生支持 **Xometry.com**、**MFG.com** 与 **Thomasnet.com** 三大美国制造平台——项目页内嵌 `#order-manufacture` 智能工艺推荐与 CAD 就绪检查工作台，一键打包 `.zip` 发单包（含本地 CAD、RFC-4180 `BOM.csv`、100% 纯英文工业询价单 `RFQ_SPEC_*.txt/json` 与中英上传指引）；配套开源零信任 Chrome MV3 伴侣插件（`companion-extension/`，可通过 `/api/companion/extension.zip` 一键下载）、免安装 Bookmarklet 及全站底部跨页持续指引悬浮条（`OrderGuideBar`），全程复用用户本人浏览器账号，绝不存储第三方密码或 Cookie。
+- **创客全链路多出口系统（5 大阶段 × 41 个核验出口）/ Full-Lifecycle Multi-Outlet Ecosystem (`/[lang]/manufacture` & `/[lang]/outlets`)**: 让全站 104 个开源项目从设计文件一键通达 **① PCB 打板/SMT（8：嘉立创国内站 / JLCPCB / PCBWay / Seeed Fusion / OSH Park / NextPCB / AISLER / Elecrow，内置 `fab_ready` 工程诚实门禁与原型板 `PROTOTYPE_WARNING.txt`）**、**② 3D 打印与拓竹生态（8：拓竹 MakerWorld 国内外 + Bambu Studio `.3mf` 直打 / 嘉立创 3D / JLC3DP / 未来工场 WeNext / Craftcloud / PCBWay 3D / Printables）**、**③ CNC / 钣金 / 毛绒柔性打样（5：Xometry / MFG.com / Thomasnet / 嘉立创 CNC / 1688 源头工厂动态深链）**、**④ 国内外众筹（7：Kickstarter / Indiegogo / Crowd Supply / BackerKit / 摩点 / 小米有品众筹 / Makuake）** 与 **⑤ 国内外电商及数字变现（13：淘宝·天猫 / 京东 / 拼多多 / 小红书店铺 / 抖音小店 / Amazon / Walmart / Etsy / Shopify / Tindie / Lectronz / Cults3D / Creem）**。支持 `GET /api/projects/[slug]/outlet-pack`（兼 `rfq-pack` 完全向后兼容）一键打包单语规格/众筹/电商上架 `.zip`（海外 100% 纯自然英文、国内 100% 纯自然中文），配套零信任开源 Chrome MV3 伴侣插件 v2.0（`companion-extension/`，`/api/companion/extension.zip`）、免安装 Bookmarklet v2.0 与全站底部带阶段标签的跨页持续指引悬浮条（`OrderGuideBar`）。
 
 - **全动态内容加载 / Fully Dynamic Loading**: 所有页面显式 `force-dynamic`，首页采用 SSR 首屏 + `/api/projects`（`no-store`）客户端动态筛选、实时防抖搜索、排序（最新/难度/成本）、刷新与加载更多；MCP 发布的项目即时可见。
 - **持久卷与零数据丢失 / Persistent Volume (`/app/data`)**: Docker named volume `creative_guild_data` 挂载于 `/app/data`（SQLite 数据库 `/app/data/db/guild.db` + 动态上传素材 `/app/data/uploads/{thumbs,models,files}`），部署前自动在线 SQLite 热备到 `./backups/`（保留最近 10 份）。
