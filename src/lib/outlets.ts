@@ -6,6 +6,7 @@ import {
   buildEnglishRfqBrief,
   buildVendorTargetUrl,
   isManufacturePlatform,
+  sanitizeCadFilename,
   sanitizeExternalHttpsUrl,
   sanitizeMfgPrivateRfqUrl,
   toPureEnglishText,
@@ -1770,17 +1771,108 @@ export type ProjectOutletsAnalysis = {
   };
 };
 
+export const DEFAULT_PCB_SURFACE_FINISH = 'ENIG / HASL';
+
+export function getDefaultPcbFinish(project: Pick<OutletProjectInput, 'engineering_spec'>): string {
+  const specFinish = project.engineering_spec?.pcb?.surface_finish?.trim();
+  return specFinish || DEFAULT_PCB_SURFACE_FINISH;
+}
+
+export function resolveStageFinishValue(params: {
+  nextStage: OutletStage;
+  currentFinish?: string;
+  cncDefaultFinish: string;
+  pcbDefaultFinish: string;
+  knownCncFinishes?: readonly string[];
+}): string {
+  const cur = (params.currentFinish ?? '').trim();
+  const isUnsetOrCncDefault =
+    !cur ||
+    cur === params.cncDefaultFinish ||
+    Boolean(params.knownCncFinishes?.includes(cur));
+  const isUnsetOrPcbDefault =
+    !cur ||
+    cur === params.pcbDefaultFinish ||
+    cur === DEFAULT_PCB_SURFACE_FINISH;
+
+  if (params.nextStage === 'pcb') {
+    return isUnsetOrCncDefault ? params.pcbDefaultFinish : cur;
+  }
+  if (params.nextStage === 'cnc_mfg') {
+    return isUnsetOrPcbDefault ? params.cncDefaultFinish : cur;
+  }
+  return cur;
+}
+
+function extractBasenameFromPathOrUrl(raw: string): string {
+  const clean = raw.split('?')[0].split('#')[0].replaceAll('\\', '/');
+  if (/^https?:\/\//i.test(clean)) {
+    try {
+      const pathname = decodeURIComponent(new URL(clean).pathname).replace(/\/+$/, '');
+      return pathname.includes('/') ? pathname.slice(pathname.lastIndexOf('/') + 1) : pathname;
+    } catch {
+      return '';
+    }
+  }
+  const trimmed = clean.replace(/\/+$/, '');
+  let base = trimmed.includes('/') ? trimmed.slice(trimmed.lastIndexOf('/') + 1) : trimmed;
+  try {
+    base = decodeURIComponent(base);
+  } catch {
+    // keep raw basename if percent-encoding is malformed
+  }
+  return base;
+}
+
+function hasCleanFileExtension(filename: string): boolean {
+  const dot = filename.lastIndexOf('.');
+  if (dot <= 0 || dot === filename.length - 1) return false;
+  const rawExt = filename.slice(dot + 1);
+  return /^[a-zA-Z0-9_]{1,12}$/.test(rawExt);
+}
+
+/**
+ * Resolves a clean ZIP entry filename using the real local file basename (preserving original
+ * extensions like .zip / .dxf / .csv) instead of sanitizing a descriptive display label.
+ */
+export function resolveOutletPackedFilename(
+  displayName: string,
+  url: string,
+  localBasename?: string,
+): string {
+  const candidates: string[] = [];
+  if (localBasename) {
+    candidates.push(extractBasenameFromPathOrUrl(localBasename));
+  }
+  if (url && url.startsWith('/') && !url.startsWith('//')) {
+    candidates.push(extractBasenameFromPathOrUrl(url));
+  }
+  for (const cand of candidates) {
+    if (cand && hasCleanFileExtension(cand)) {
+      return sanitizeCadFilename(cand);
+    }
+  }
+  const urlBase = extractBasenameFromPathOrUrl(url);
+  if (urlBase && hasCleanFileExtension(urlBase)) {
+    return sanitizeCadFilename(urlBase);
+  }
+  return sanitizeCadFilename(displayName);
+}
+
 function getExt(name: string, url: string): string {
-  const cleanUrl = url.split('?')[0].split('#')[0];
-  for (const cand of [name, cleanUrl]) {
+  const urlBase = extractBasenameFromPathOrUrl(url);
+  for (const cand of [urlBase, name]) {
     const base = cand.includes('/') ? cand.slice(cand.lastIndexOf('/') + 1) : cand;
     const dot = base.lastIndexOf('.');
     if (dot > 0 && dot < base.length - 1) {
-      const ext = base.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (ext && ext.length <= 12) return ext;
+      const rawExt = base.slice(dot + 1);
+      if (/^[a-zA-Z0-9_]{1,12}$/.test(rawExt)) {
+        return rawExt.toLowerCase();
+      }
     }
   }
-  return '';
+  const labelMatch = name.match(/\.([a-zA-Z0-9_]{1,12})(?:[\s()\[\]（）]|$)/);
+  return labelMatch ? labelMatch[1].toLowerCase() : '';
 }
 
 function collectProjectFiles(project: OutletProjectInput): Array<{ name: string; url: string; ext: string; source: 'phase_model' | 'phase_file' | 'pcb_fab' }> {
@@ -2474,7 +2566,7 @@ export function buildOutletBrief(
         `- Board Dimensions: ${toPureEnglishText(pcb?.board_size_mm, 'Per Gerber outline')}`,
         `- Layers: ${pcb?.layers ?? 2}-Layer FR-4`,
         `- Thickness / Copper: ${toPureEnglishText(pcb?.thickness_mm, '1.6 mm')} / ${toPureEnglishText(pcb?.copper_oz, '1 oz')}`,
-        `- Surface Finish: ${toPureEnglishText(config.finish || pcb?.surface_finish, 'ENIG or Lead-Free HASL')}`,
+        `- Surface Finish: ${toPureEnglishText(config.finish || pcb?.surface_finish, DEFAULT_PCB_SURFACE_FINISH)}`,
         `- Lead Time: ${toPureEnglishText(config.leadTime, 'Standard')}`,
         '',
         '2. BILL OF MATERIALS SUMMARY',

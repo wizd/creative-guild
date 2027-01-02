@@ -30,6 +30,8 @@ import {
   buildOutletBrief,
   buildOutletPackDownloadUrl,
   buildOutletTargetUrl,
+  getDefaultPcbFinish,
+  resolveStageFinishValue,
   type OutletId,
   type OutletPackConfig,
   type OutletProjectInput,
@@ -80,6 +82,11 @@ function makeOrderId(slug: string, platform: OutletId): string {
 export function ManufacturingWorkbench({ project, lang }: Props) {
   const outletAnalysis = useMemo(() => analyzeProjectOutlets(project), [project]);
   const mfgAnalysis = useMemo(() => analyzeProjectManufacturing(project), [project]);
+  const defaultPcbFinish = useMemo(() => getDefaultPcbFinish(project), [project]);
+  const knownCncFinishes = useMemo(
+    () => Array.from(new Set([mfgAnalysis.defaultConfig.finish, ...PROCESS_PRESETS.flatMap((p) => p.finishes)])),
+    [mfgAnalysis.defaultConfig.finish],
+  );
 
   const [activeStage, setActiveStage] = useState<OutletStage>(() => outletAnalysis.defaultStage);
   const [regionFilter, setRegionFilter] = useState<RegionFilter>('all');
@@ -93,7 +100,7 @@ export function ManufacturingWorkbench({ project, lang }: Props) {
     outlet: outletAnalysis.stages[outletAnalysis.defaultStage].topOutletIds[0] ?? outletAnalysis.stages[outletAnalysis.defaultStage].outlets[0].id,
     process: mfgAnalysis.defaultConfig.process,
     material: mfgAnalysis.defaultConfig.material,
-    finish: mfgAnalysis.defaultConfig.finish,
+    finish: outletAnalysis.defaultStage === 'pcb' ? defaultPcbFinish : mfgAnalysis.defaultConfig.finish,
     tolerance: mfgAnalysis.defaultConfig.tolerance,
     qty: 5,
     leadTime: LEAD_TIME_OPTIONS[0],
@@ -187,6 +194,13 @@ export function ManufacturingWorkbench({ project, lang }: Props) {
     setConfig((prev) => ({
       ...prev,
       outlet: nextOutlet,
+      finish: resolveStageFinishValue({
+        nextStage: stage,
+        currentFinish: prev.finish,
+        cncDefaultFinish: mfgAnalysis.defaultConfig.finish,
+        pcbDefaultFinish: defaultPcbFinish,
+        knownCncFinishes,
+      }),
       channelMode:
         nextOutlet === 'cults3d' || nextOutlet === 'creem'
           ? 'digital'
@@ -806,9 +820,10 @@ export function ManufacturingWorkbench({ project, lang }: Props) {
               <span className="font-medium text-ink">{lang === 'zh' ? '表面工艺' : 'Surface Finish'}</span>
               <input
                 type="text"
+                data-testid="pcb-surface-finish-input"
                 value={config.finish ?? ''}
                 onChange={(e) => setConfig((prev) => ({ ...prev, finish: e.target.value }))}
-                placeholder="ENIG / Lead-Free HASL"
+                placeholder="ENIG / HASL"
                 className="field mt-1 py-2 text-sm"
               />
             </label>

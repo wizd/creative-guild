@@ -20,6 +20,7 @@ import {
   buildOutletPackDownloadUrl,
   buildOutletTargetUrl,
   buildPcbPrototypeWarningText,
+  resolveOutletPackedFilename,
   type OutletId,
   type OutletPackConfig,
 } from './outlets.ts';
@@ -534,7 +535,11 @@ export function buildOutletManifest(
       : null;
     return {
       name: c.name,
-      sanitizedFilename: sanitizeCadFilename(c.name),
+      sanitizedFilename: resolveOutletPackedFilename(
+        c.name,
+        c.url,
+        resolved ? path.basename(resolved.filePath) : undefined,
+      ),
       url: c.url,
       dir: c.dir,
       isLocalAsset: isLocal,
@@ -681,7 +686,7 @@ export function buildOutletPackZip(
       mediaBytes += bytes.length;
       mediaCount += 1;
     }
-    let clean = sanitizeCadFilename(cand.name);
+    const clean = resolveOutletPackedFilename(cand.name, cand.url, path.basename(resolved.filePath));
     let entryPath = `${cand.dir}/${clean}`;
     let dup = 2;
     while (usedNames.has(entryPath)) {

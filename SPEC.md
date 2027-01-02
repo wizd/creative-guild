@@ -47,6 +47,6 @@ Next.js 15 (App Router, `force-dynamic`) · React 19 · TypeScript · Tailwind C
 | 检查 | 覆盖 |
 |---|---|
 | `npm run typecheck` | TypeScript 严格类型检查 |
-| `npm test` | 46 项单元测试：含既有 39 项零回归 + `tests/outlets.test.ts`（41 出口完整性、`[P12]` 零禁用渠道断言、`[P24]` 28 海外纯英文 / 13 国内纯中文强断言、`[P27]` PCB `fab_ready` 门禁与 `PROTOTYPE_WARNING.txt`、6 大品类推荐、5 阶段打包 ZIP 与防穿越、MV3 v2.0 权限白名单） |
+| `npm test` | 48 项单元测试：含既有 39 项零回归 + `tests/outlets.test.ts`（41 出口完整性、`[P12]` 零禁用渠道断言、`[P24]` 28 海外纯英文 / 13 国内纯中文强断言、`[P27]` PCB `fab_ready` 门禁与 `PROTOTYPE_WARNING.txt`、6 大品类推荐、5 阶段打包 ZIP 与防穿越、PCB 打包真实 `basename` 扩展名保留、PCB 阶段切换 `ENIG / HASL` 工艺自动联动、MV3 v2.0 权限白名单） |
 | `npm run test:e2e` | 无头 Chromium：项目页 5 阶段 Tab 切换、9 代表出口 manifest & `.zip` HTTP 200、`/zh/manufacture` & `/en/manufacture` & `/zh/outlets`、任意项目规划器交互、跨页 `OrderGuideBar` 阶段标签与持久性、伴侣插件 v2.0 `.zip` HTTP 200、375px 零横向溢出、0 控制台/水合错误 |
 | `gitleaks` / `hadolint` / `shellcheck` | 零密钥泄露、Dockerfile 与部署脚本静态检查 |

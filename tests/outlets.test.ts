@@ -8,6 +8,7 @@ import { saveAsset } from '../src/lib/assets.ts';
 import { buildCompanionExtensionZip } from '../src/lib/companion-pack.ts';
 import { openDb } from '../src/lib/db.ts';
 import {
+  DEFAULT_PCB_SURFACE_FINISH,
   OUTLETS,
   OUTLET_IDS,
   OUTLET_LIST,
@@ -16,7 +17,10 @@ import {
   buildOutletBrief,
   buildOutletTargetUrl,
   buildUnifiedBookmarkletCode,
+  getDefaultPcbFinish,
   getOutletsByStage,
+  resolveOutletPackedFilename,
+  resolveStageFinishValue,
   type OutletId,
 } from '../src/lib/outlets.ts';
 import { createProject } from '../src/lib/projects.ts';
@@ -466,3 +470,120 @@ test('Chrome MV3 companion extension v2.0 covers all key outlet domains without 
     assert.ok(manifest.host_permissions.includes(pat), `Missing host permission ${pat}`);
   }
 });
+
+test('Fix A: pcb/ ZIP entries and manifest preserve original .zip/.dxf/.csv extensions from local file basename despite descriptive display labels', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-pcb-basename-'));
+  const uploadBase = path.join(tmpDir, 'uploads');
+  const publicBase = path.join(tmpDir, 'public');
+  fs.mkdirSync(publicBase, { recursive: true });
+
+  try {
+    const minZip = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]);
+    const savedZip = saveAsset({ kind: 'file', filename: 'smart-companion-hardware-Board1_RevD_Fab.zip', data: minZip, maxBytes: 1024 * 1024, baseDir: uploadBase });
+    const savedDxf = saveAsset({ kind: 'file', filename: 'smart-companion-hardware-PCB1_96x64_RevD.dxf', data: Buffer.from('0\nSECTION\n2\nEOF\n', 'utf8'), maxBytes: 1024 * 1024, baseDir: uploadBase });
+    const savedCsv = saveAsset({ kind: 'file', filename: 'smart-companion-hardware-PCB1_RevD_Placement.csv', data: Buffer.from('Designator,Mid X,Mid Y\nU1,10,20\n', 'utf8'), maxBytes: 1024 * 1024, baseDir: uploadBase });
+    assert.equal(savedZip.ok && savedDxf.ok && savedCsv.ok, true);
+    if (!savedZip.ok || !savedDxf.ok || !savedCsv.ok) return;
+
+    // Direct helper check
+    assert.equal(
+      resolveOutletPackedFilename('Board1_RevD_Fab.zip (PCB1 96×64mm 4L Gerber+BOM+CPL)', savedZip.asset.url),
+      path.basename(savedZip.asset.url),
+    );
+    assert.match(resolveOutletPackedFilename('PCB1_96x64_RevD.dxf (主板 96×64 R3 板框与禁布 DXF)', savedDxf.asset.url), /\.dxf$/);
+    assert.match(resolveOutletPackedFilename('PCB1_RevD_Placement.csv (131 件机械锚点坐标表)', savedCsv.asset.url), /\.csv$/);
+
+    const db = openDb(':memory:');
+    const project = createProject(
+      db,
+      createProjectInput.parse({
+        slug: 'zxdr-basename-check',
+        title_zh: '执行力小达人 V1',
+        title_en: 'Action Hero V1',
+        category: 'hybrid',
+        engineering_spec: {
+          pcb: {
+            eda_tool: 'EasyEDA Pro',
+            fab_ready: true,
+            layers: 4,
+            fab_files: [
+              { name: 'Board1_RevD_Fab.zip (PCB1 96×64mm 4L Gerber+BOM+CPL)', url: savedZip.asset.url, kind: 'gerber' },
+              { name: 'PCB1_96x64_RevD.dxf (主板 96×64 R3 板框与禁布 DXF)', url: savedDxf.asset.url, kind: 'dxf' },
+              { name: 'PCB1_RevD_Placement.csv (131 件机械锚点坐标表)', url: savedCsv.asset.url, kind: 'cpl' },
+            ],
+          },
+        },
+      }),
+    );
+
+    const analysis = analyzeProjectOutlets(project);
+    assert.deepEqual(
+      analysis.pcbGate.pcbFiles.map((f) => f.ext),
+      ['zip', 'dxf', 'csv'],
+    );
+
+    for (const outletId of ['jlc_cn', 'jlcpcb'] as const) {
+      const manifest = buildOutletManifest(project, outletId, { qty: 5 }, { uploadBaseDir: uploadBase, publicBaseDir: publicBase });
+      assert.ok('files' in manifest, `${outletId} manifest should include top-level files array`);
+      assert.ok(manifest.files.some((f) => f.sanitizedFilename.endsWith('.zip')));
+      assert.ok(manifest.files.some((f) => f.sanitizedFilename.endsWith('.dxf')));
+      assert.ok(manifest.files.some((f) => f.sanitizedFilename.endsWith('.csv')));
+
+      const { zipBuffer } = buildOutletPackZip(project, outletId, { qty: 5 }, { uploadBaseDir: uploadBase, publicBaseDir: publicBase });
+      const entries = readZipEntries(zipBuffer);
+      const pcbEntries = [...entries.keys()].filter((k) => k.startsWith('pcb/'));
+      assert.equal(pcbEntries.length, 3);
+      assert.ok(pcbEntries.some((k) => k.endsWith('.zip')), `${outletId} missing .zip in pcb/: ${pcbEntries}`);
+      assert.ok(pcbEntries.some((k) => k.endsWith('.dxf')), `${outletId} missing .dxf in pcb/: ${pcbEntries}`);
+      assert.ok(pcbEntries.some((k) => k.endsWith('.csv')), `${outletId} missing .csv in pcb/: ${pcbEntries}`);
+      for (const name of pcbEntries) {
+        assert.match(name, /^pcb\/[a-zA-Z0-9._-]+\.(zip|dxf|csv)$/, `Corrupted extension in ${name}`);
+      }
+      if (outletId === 'jlcpcb') {
+        const specTxt = entries.get('PCB_ORDER_SPEC_jlcpcb.txt')!.toString('utf8');
+        assert.equal(CJK_REGEX.test(specTxt), false);
+      }
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Fix B: PCB stage tab switches default finish from CNC Powder Coat to ENIG / HASL while preserving custom edits', () => {
+  assert.equal(getDefaultPcbFinish({ engineering_spec: null }), DEFAULT_PCB_SURFACE_FINISH);
+  assert.equal(getDefaultPcbFinish({ engineering_spec: { pcb: { surface_finish: 'ENIG 2u' } } }), 'ENIG 2u');
+
+  const cncDefault = 'Powder Coat (Matte Black)';
+  const knownCnc = [cncDefault, 'As-machined / Bead Blasted (Ra 1.6 um)', 'Type II Clear Anodize'];
+
+  // Switching from CNC default to PCB tab auto-switches to ENIG / HASL
+  const toPcb = resolveStageFinishValue({
+    nextStage: 'pcb',
+    currentFinish: cncDefault,
+    cncDefaultFinish: cncDefault,
+    pcbDefaultFinish: DEFAULT_PCB_SURFACE_FINISH,
+    knownCncFinishes: knownCnc,
+  });
+  assert.equal(toPcb, 'ENIG / HASL');
+
+  // Switching back from PCB default to CNC tab restores CNC default
+  const backToCnc = resolveStageFinishValue({
+    nextStage: 'cnc_mfg',
+    currentFinish: toPcb,
+    cncDefaultFinish: cncDefault,
+    pcbDefaultFinish: DEFAULT_PCB_SURFACE_FINISH,
+    knownCncFinishes: knownCnc,
+  });
+  assert.equal(backToCnc, cncDefault);
+
+  // User-customized finish is preserved across tab switches
+  const customKept = resolveStageFinishValue({
+    nextStage: 'pcb',
+    currentFinish: 'Immersion Silver (ImAg)',
+    cncDefaultFinish: cncDefault,
+    pcbDefaultFinish: DEFAULT_PCB_SURFACE_FINISH,
+    knownCncFinishes: knownCnc,
+  });
+  assert.equal(customKept, 'Immersion Silver (ImAg)');
+});
+

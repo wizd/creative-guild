@@ -687,6 +687,9 @@ try {
     // Verify all 5 stage tabs and representative outlets
     await workbench.getByTestId('stage-tab-pcb').click();
     await workbench.getByTestId('pcb-honest-gate').waitFor();
+    const pcbFinishVal = await workbench.getByTestId('pcb-surface-finish-input').inputValue();
+    assert.equal(pcbFinishVal.includes('Powder Coat'), false, `PCB finish must not inherit CNC Powder Coat (got "${pcbFinishVal}")`);
+    assert.match(pcbFinishVal, /ENIG|HASL/i, `PCB finish must default to PCB finish (got "${pcbFinishVal}")`);
     await workbench.getByTestId('platform-card-jlc_cn').waitFor();
     await workbench.getByTestId('platform-card-jlcpcb').waitFor();
     await workbench.getByTestId('platform-card-jlc_cn').click();
