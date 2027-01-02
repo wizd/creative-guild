@@ -7,10 +7,22 @@
 
 A fully dynamic, open-source bilingual maker project sharing platform built with Next.js 15, SQLite, Three.js (`STLLoader` + `GLTFLoader`), and MCP. Publish projects and upload 3D/image assets live via personal credentials without rebuilding or restarting the container.
 
-- 线上站点 / Live Site: https://guild.vcorp.ai
+- 线上平台 / Live Site: https://guild.vcorp.ai
 - 创客项目总库 / Maker Projects Monorepo: https://github.com/wizd/creative-guild-projects
 - 架构与数据契约 / Architecture Spec: [SPEC.md](SPEC.md)
 - Agent MCP 接口文档 / MCP API Docs: [docs/MCP.md](docs/MCP.md)
+
+## 线上实测截图 / Live Site Showcase
+
+| 首页与 6 大品类 + 工程特性筛选 / Home & Engineering Filters | 3D 模型交互预览与多视图画廊 / 3D Viewer & Multi-View Gallery |
+|:---:|:---:|
+| ![创客公会首页与工程筛选](docs/images/01-home-filters.png) | ![3D 模型交互预览与多视图画廊](docs/images/02-3d-model-preview.png) |
+| **3D PCB 立体展台与嘉立创真板 / 3D PCB Showcase** | **分步工程装配图集与逐针表 / Step-by-Step Assembly Gallery** |
+| ![执行力小达人 V1 3D PCB 展台](docs/images/03-pcb-3d-showcase.png) | ![#91 HaloThermostat 分步工程装配图集](docs/images/04-assembly-gallery.png) |
+
+**软件界面与控制台画廊 / Software UI & Console Previews（Desktop · Mobile · OLED · Hardware）**
+
+![ESP32 环境监测仪软件界面与 OLED 屏显画廊](docs/images/05-software-ui.png)
 
 ## 核心特性 / Features
 
