@@ -4,6 +4,25 @@ export type PcbMetricStatus = 'pass' | 'warn' | 'hold';
 export type PcbImageSide = 'top' | 'bottom' | '3d_top' | '3d_bottom' | 'schematic';
 export type PcbFabFileKind = 'gerber' | 'bom' | 'cpl' | 'dxf' | 'pdf';
 export type QcGateStatus = 'design_verified' | 'bench_pending' | 'pass';
+export type SoftwareUiViewport = 'desktop' | 'mobile' | 'oled' | 'hardware';
+
+export type MediaPreview = {
+  url: string;
+  title_zh: string;
+  title_en: string;
+  caption_zh?: string;
+  caption_en?: string;
+  tag?: string;
+};
+
+export type SoftwareUiPreview = {
+  url: string;
+  viewport?: SoftwareUiViewport;
+  title_zh: string;
+  title_en: string;
+  caption_zh?: string;
+  caption_en?: string;
+};
 
 export type ScenePreview = {
   url: string;
@@ -95,9 +114,11 @@ export type QcGate = {
 };
 
 export type EngineeringSpec = {
+  model_gallery?: MediaPreview[];
   scene_previews?: ScenePreview[];
   pcb?: PcbSpec;
   assembly_gallery?: AssemblyGalleryItem[];
+  software_ui?: SoftwareUiPreview[];
   wiring_routes?: WiringRoute[];
   pin_check?: PinCheckRow[];
   qc_gates?: QcGate[];
@@ -108,6 +129,8 @@ export type EngineeringFlags = {
   has_pcb_3d: boolean;
   has_assembly_gallery: boolean;
   has_scene_previews: boolean;
+  has_software_ui: boolean;
+  has_model_gallery: boolean;
 };
 
 export function isPcb3dSide(side?: PcbImageSide): boolean {
@@ -158,15 +181,26 @@ export function computeEngineeringFlags(spec: EngineeringSpec | null | undefined
   const has_pcb_3d = Boolean(pcb?.images?.some((img) => img.side === '3d_top' || img.side === '3d_bottom'));
   const has_assembly_gallery = Boolean(spec?.assembly_gallery && spec.assembly_gallery.length > 0);
   const has_scene_previews = Boolean(spec?.scene_previews && spec.scene_previews.length > 0);
-  return { has_lceda_pcb, has_pcb_3d, has_assembly_gallery, has_scene_previews };
+  const has_software_ui = Boolean(spec?.software_ui && spec.software_ui.length > 0);
+  const has_model_gallery = Boolean(spec?.model_gallery && spec.model_gallery.length > 0);
+  return {
+    has_lceda_pcb,
+    has_pcb_3d,
+    has_assembly_gallery,
+    has_scene_previews,
+    has_software_ui,
+    has_model_gallery,
+  };
 }
 
 export function hasAnyEngineeringContent(spec: EngineeringSpec | null | undefined): boolean {
   if (!spec) return false;
   return Boolean(
-    (spec.scene_previews && spec.scene_previews.length > 0) ||
+    (spec.model_gallery && spec.model_gallery.length > 0) ||
+      (spec.scene_previews && spec.scene_previews.length > 0) ||
       spec.pcb ||
       (spec.assembly_gallery && spec.assembly_gallery.length > 0) ||
+      (spec.software_ui && spec.software_ui.length > 0) ||
       (spec.wiring_routes && spec.wiring_routes.length > 0) ||
       (spec.pin_check && spec.pin_check.length > 0) ||
       (spec.qc_gates && spec.qc_gates.length > 0),

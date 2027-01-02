@@ -10,10 +10,10 @@ import { SectionAnchorNav, type AnchorItem } from '@/components/section-anchor-n
 import { StlViewer } from '@/components/stl-viewer.tsx';
 import { Thumb } from '@/components/thumb.tsx';
 import { getDb } from '@/lib/db.ts';
-import { hasAnyEngineeringContent } from '@/lib/engineering.ts';
+import { hasAnyEngineeringContent, sortPcbImages, type EngineeringSpec } from '@/lib/engineering.ts';
 import { formatCost, formatDate, getDict, isLang, pick, type Dict, type Lang } from '@/lib/i18n.ts';
 import { getProject, listForks } from '@/lib/projects.ts';
-import type { Phase, PhaseStatus, Project } from '@/lib/schema.ts';
+import type { Phase, PhaseKey, PhaseStatus, Project } from '@/lib/schema.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,40 +44,176 @@ const NODE: Record<PhaseStatus, string> = {
   planned: 'bg-page border-line',
 };
 
+type PhaseVisual = {
+  url: string;
+  title: string;
+  badge: string;
+  href: string;
+};
+
+function pickText(lang: Lang, zh?: string, en?: string): string {
+  return (lang === 'zh' ? zh || en : en || zh) || '';
+}
+
+function pickPhaseVisuals(spec: EngineeringSpec | null, phaseKey: PhaseKey, lang: Lang, t: Dict): PhaseVisual[] {
+  if (!spec) return [];
+  const items: PhaseVisual[] = [];
+  const seen = new Set<string>();
+  const push = (v: PhaseVisual) => {
+    if (items.length >= 3 || !v.url || seen.has(v.url)) return;
+    seen.add(v.url);
+    items.push(v);
+  };
+
+  const models = spec.model_gallery ?? [];
+  const scenes = spec.scene_previews ?? [];
+  const pcbImages = sortPcbImages(spec.pcb?.images ?? []);
+  const schematics = pcbImages.filter((i) => i.side === 'schematic');
+  const pcb3d = pcbImages.filter((i) => i.side === '3d_top' || i.side === '3d_bottom');
+  const pcb2d = pcbImages.filter((i) => i.side === 'top' || i.side === 'bottom');
+  const assembly = spec.assembly_gallery ?? [];
+  const ui = spec.software_ui ?? [];
+
+  if (phaseKey === 'design') {
+    for (const m of models.slice(0, 2)) {
+      push({
+        url: m.url,
+        title: pickText(lang, m.title_zh, m.title_en),
+        badge: m.tag || t.badge.model_gallery,
+        href: '#model-gallery',
+      });
+    }
+    for (const s of schematics.slice(0, 1)) {
+      push({
+        url: s.url,
+        title: pickText(lang, s.title_zh, s.title_en),
+        badge: t.pcbSide.schematic,
+        href: '#pcb-design',
+      });
+    }
+  } else if (phaseKey === 'prototype') {
+    for (const u of ui.slice(0, 2)) {
+      push({
+        url: u.url,
+        title: pickText(lang, u.title_zh, u.title_en),
+        badge: u.viewport ? t.uiViewport[u.viewport] : t.badge.software_ui,
+        href: '#software-ui',
+      });
+    }
+    for (const p of (pcb3d.length ? pcb3d : pcb2d).slice(0, 1)) {
+      push({
+        url: p.url,
+        title: pickText(lang, p.title_zh, p.title_en),
+        badge: p.side ? t.pcbSide[p.side] : t.badge.pcb_3d,
+        href: '#pcb-design',
+      });
+    }
+  } else if (phaseKey === 'manufacturing') {
+    for (const p of (pcb3d.length ? pcb3d : pcbImages).slice(0, 2)) {
+      push({
+        url: p.url,
+        title: pickText(lang, p.title_zh, p.title_en),
+        badge: p.side ? t.pcbSide[p.side] : t.badge.pcb_3d,
+        href: '#pcb-design',
+      });
+    }
+    for (const a of assembly.slice(0, 2)) {
+      push({
+        url: a.url,
+        title: pickText(lang, a.title_zh, a.title_en),
+        badge: t.badge.assembly_gallery,
+        href: '#assembly-gallery',
+      });
+    }
+  } else if (phaseKey === 'product') {
+    for (const s of scenes.slice(0, 2)) {
+      push({
+        url: s.url,
+        title: pickText(lang, s.title_zh, s.title_en),
+        badge: t.badge.scene_previews,
+        href: '#scene-previews',
+      });
+    }
+    for (const u of ui.slice(0, 1)) {
+      push({
+        url: u.url,
+        title: pickText(lang, u.title_zh, u.title_en),
+        badge: t.badge.software_ui,
+        href: '#software-ui',
+      });
+    }
+    if (items.length === 0) {
+      for (const m of models.slice(-2)) {
+        push({
+          url: m.url,
+          title: pickText(lang, m.title_zh, m.title_en),
+          badge: m.tag || t.badge.model_gallery,
+          href: '#model-gallery',
+        });
+      }
+    }
+  }
+
+  return items;
+}
+
 function PhaseList({ project, lang, t }: { project: Project; lang: Lang; t: Dict }) {
-  const row = (phase: Phase, last: boolean) => (
-    <li key={phase.key} className="relative grid grid-cols-[1.25rem_1fr] gap-x-4 pb-8 last:pb-0">
-      {!last && <span aria-hidden="true" className="absolute top-7 bottom-[-0.125rem] left-[0.5625rem] w-0.5 bg-line" />}
-      <span aria-hidden="true" className={`mt-1.5 size-5 rounded-full border-4 ${NODE[phase.status]}`} />
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-3">
-          <h3 className="text-xl">{t.phase[phase.key]}</h3>
-          <span className="text-sm text-soft">{t.status[phase.status]}</span>
-          <Link
-            href={`/${lang}/projects/${project.slug}/fork?phase=${phase.key}`}
-            className="ml-auto inline-flex min-h-11 items-center gap-1.5 font-medium text-link hover:underline"
-          >
-            <ForkIcon />
-            {t.forkHere}
-          </Link>
-        </div>
-        <p className={`max-w-prose whitespace-pre-line wrap-anywhere ${pick(phase, 'summary', lang) ? '' : 'text-soft'}`}>
-          {pick(phase, 'summary', lang) || t.noSummary}
-        </p>
-        {phase.files.length > 0 && (
-          <ul aria-label={t.files} className="mt-2 flex flex-wrap gap-2">
-            {phase.files.map((file, i) => (
-              <li key={i}>
-                <a href={file.url} rel="nofollow ugc noopener" className="inline-flex min-h-9 items-center rounded-md border border-line bg-sheet px-3 text-sm wrap-anywhere hover:border-mat">
-                  {file.name}
+  const row = (phase: Phase, last: boolean) => {
+    const visuals = pickPhaseVisuals(project.engineering_spec, phase.key, lang, t);
+    return (
+      <li key={phase.key} className="relative grid grid-cols-[1.25rem_1fr] gap-x-4 pb-8 last:pb-0">
+        {!last && <span aria-hidden="true" className="absolute top-7 bottom-[-0.125rem] left-[0.5625rem] w-0.5 bg-line" />}
+        <span aria-hidden="true" className={`mt-1.5 size-5 rounded-full border-4 ${NODE[phase.status]}`} />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3">
+            <h3 className="text-xl">{t.phase[phase.key]}</h3>
+            <span className="text-sm text-soft">{t.status[phase.status]}</span>
+            <Link
+              href={`/${lang}/projects/${project.slug}/fork?phase=${phase.key}`}
+              className="ml-auto inline-flex min-h-11 items-center gap-1.5 font-medium text-link hover:underline"
+            >
+              <ForkIcon />
+              {t.forkHere}
+            </Link>
+          </div>
+          <p className={`max-w-prose whitespace-pre-line wrap-anywhere ${pick(phase, 'summary', lang) ? '' : 'text-soft'}`}>
+            {pick(phase, 'summary', lang) || t.noSummary}
+          </p>
+          {visuals.length > 0 && (
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3" data-testid={`phase-visuals-${phase.key}`}>
+              {visuals.map((v, idx) => (
+                <a
+                  key={`${v.url}-${idx}`}
+                  href={v.href}
+                  title={`${v.title} · ${t.phaseVisualJump}`}
+                  className="group overflow-hidden rounded-md border border-line bg-sheet transition-colors hover:border-mat"
+                >
+                  <div className="relative aspect-video bg-page/60">
+                    <img src={v.url} alt={v.title} loading="lazy" className="h-full w-full object-contain p-1 transition-transform duration-200 group-hover:scale-[1.02]" />
+                    <span className="absolute top-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                      {v.badge}
+                    </span>
+                  </div>
+                  <p className="truncate px-2 py-1 text-xs text-soft group-hover:text-ink">{v.title}</p>
                 </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </li>
-  );
+              ))}
+            </div>
+          )}
+          {phase.files.length > 0 && (
+            <ul aria-label={t.files} className="mt-2 flex flex-wrap gap-2">
+              {phase.files.map((file, i) => (
+                <li key={i}>
+                  <a href={file.url} rel="nofollow ugc noopener" className="inline-flex min-h-9 items-center rounded-md border border-line bg-sheet px-3 text-sm wrap-anywhere hover:border-mat">
+                    {file.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </li>
+    );
+  };
   return <ol className="mt-4">{project.phases.map((p, i) => row(p, i === project.phases.length - 1))}</ol>;
 }
 
@@ -108,6 +244,9 @@ export default async function ProjectPage({ params }: Props) {
 
   // Dynamically assemble engineering section anchor links based on what this project actually has
   const anchors: AnchorItem[] = [{ id: 'overview', label: t.anchorOverview }];
+  if (spec?.model_gallery && spec.model_gallery.length > 0) {
+    anchors.push({ id: 'model-gallery', label: t.anchorModelGallery });
+  }
   if (spec?.scene_previews && spec.scene_previews.length > 0) {
     anchors.push({ id: 'scene-previews', label: t.anchorScenes });
   }
@@ -118,6 +257,9 @@ export default async function ProjectPage({ params }: Props) {
     anchors.push({ id: 'assembly-gallery', label: t.anchorAssembly });
   } else if (guides.length > 0) {
     anchors.push({ id: 'assembly-guide', label: t.assembly });
+  }
+  if (spec?.software_ui && spec.software_ui.length > 0) {
+    anchors.push({ id: 'software-ui', label: t.anchorSoftwareUi });
   }
   anchors.push({ id: 'bom', label: t.anchorBom });
   anchors.push({ id: 'phases-downloads', label: t.anchorPhases });
@@ -176,6 +318,15 @@ export default async function ProjectPage({ params }: Props) {
                 {t.badge.pcb_3d}
               </a>
             )}
+            {project.has_software_ui && (
+              <a
+                href="#software-ui"
+                data-testid="detail-badge-software-ui"
+                className="inline-flex items-center rounded-full border border-violet-600/35 bg-violet-500/12 px-3 py-1 text-xs font-semibold text-violet-800 hover:bg-violet-500/20 dark:border-violet-400/40 dark:bg-violet-400/15 dark:text-violet-200"
+              >
+                {t.badge.software_ui}
+              </a>
+            )}
             {project.has_assembly_gallery && (
               <a
                 href="#assembly-gallery"
@@ -190,6 +341,15 @@ export default async function ProjectPage({ params }: Props) {
                 className="inline-flex items-center rounded-full border border-line bg-sheet px-3 py-1 text-xs font-medium text-ink hover:border-mat"
               >
                 {t.badge.scene_previews}
+              </a>
+            )}
+            {project.has_model_gallery && (
+              <a
+                href="#model-gallery"
+                data-testid="detail-badge-model-gallery"
+                className="inline-flex items-center rounded-full border border-line bg-sheet px-3 py-1 text-xs font-medium text-ink hover:border-mat"
+              >
+                {t.badge.model_gallery}
               </a>
             )}
           </div>

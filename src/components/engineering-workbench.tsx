@@ -9,6 +9,7 @@ import {
   type PcbImageSide,
   type PcbMetricStatus,
   type QcGateStatus,
+  type SoftwareUiViewport,
 } from '@/lib/engineering.ts';
 import { getDict, type Lang } from '@/lib/i18n.ts';
 import { ImageLightbox, type LightboxImage } from './image-lightbox.tsx';
@@ -48,8 +49,29 @@ function qcStatusClass(status?: QcGateStatus) {
   }
 }
 
+function uiViewportClass(viewport?: SoftwareUiViewport) {
+  switch (viewport) {
+    case 'desktop':
+      return 'bg-indigo-700 text-white dark:bg-indigo-400 dark:text-slate-950';
+    case 'mobile':
+      return 'bg-emerald-700 text-white dark:bg-emerald-400 dark:text-slate-950';
+    case 'oled':
+      return 'bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950';
+    case 'hardware':
+      return 'bg-sky-700 text-white dark:bg-sky-400 dark:text-slate-950';
+    default:
+      return 'bg-violet-700 text-white dark:bg-violet-400 dark:text-slate-950';
+  }
+}
+
 export function EngineeringWorkbench({ spec, lang }: Props) {
   const t = getDict(lang);
+
+  // 3D model / product static visual gallery
+  const modelGallery = spec.model_gallery ?? [];
+
+  // Software UI / console / OLED preview gallery
+  const softwareUi = spec.software_ui ?? [];
 
   // Scene preview selected main image
   const scenePreviews = spec.scene_previews ?? [];
@@ -88,6 +110,28 @@ export function EngineeringWorkbench({ spec, lang }: Props) {
     setLightboxItems(items);
     setLightboxIndex(index);
   }
+
+  const modelLightboxList = useMemo<LightboxImage[]>(
+    () =>
+      modelGallery.map((item) => ({
+        url: item.url,
+        title: pickText(lang, item.title_zh, item.title_en),
+        caption: pickText(lang, item.caption_zh, item.caption_en) || undefined,
+        badge: item.tag || t.badge.model_gallery,
+      })),
+    [lang, modelGallery, t.badge.model_gallery],
+  );
+
+  const softwareUiLightboxList = useMemo<LightboxImage[]>(
+    () =>
+      softwareUi.map((item) => ({
+        url: item.url,
+        title: pickText(lang, item.title_zh, item.title_en),
+        caption: pickText(lang, item.caption_zh, item.caption_en) || undefined,
+        badge: item.viewport ? t.uiViewport[item.viewport] : t.badge.software_ui,
+      })),
+    [lang, softwareUi, t.badge.software_ui, t.uiViewport],
+  );
 
   const sceneLightboxList = useMemo<LightboxImage[]>(
     () =>
@@ -192,6 +236,63 @@ export function EngineeringWorkbench({ spec, lang }: Props) {
 
   return (
     <div className="space-y-12">
+      {/* 0. 3D Model & Product Multi-View Gallery */}
+      {modelGallery.length > 0 && (
+        <section id="model-gallery" className="scroll-mt-16" data-testid="model-gallery-section">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-2xl">{t.modelGalleryTitle}</h2>
+              <p className="mt-1 text-sm text-soft">{t.modelGallerySubtitle}</p>
+            </div>
+            <span className="text-xs font-medium text-soft tabular-nums">{modelGallery.length}</span>
+          </div>
+          <div
+            className={`mt-4 grid gap-4 ${
+              modelGallery.length === 1
+                ? 'sm:grid-cols-2'
+                : modelGallery.length === 2
+                  ? 'sm:grid-cols-2'
+                  : 'sm:grid-cols-2 lg:grid-cols-3'
+            }`}
+          >
+            {modelGallery.map((item, idx) => {
+              const title = pickText(lang, item.title_zh, item.title_en);
+              const caption = pickText(lang, item.caption_zh, item.caption_en);
+              return (
+                <figure key={`${item.url}-${idx}`} className="overflow-hidden rounded-lg border border-line bg-sheet">
+                  <button
+                    type="button"
+                    data-testid="model-gallery-btn"
+                    aria-label={`${t.openLightbox}: ${title}`}
+                    onClick={(e) => openGallery(modelLightboxList, idx, e.currentTarget)}
+                    className="group relative block w-full bg-page/60 text-left"
+                  >
+                    <img
+                      src={item.url}
+                      alt={title}
+                      loading="lazy"
+                      className="aspect-[16/10] w-full object-contain p-1.5 transition-transform duration-200 group-hover:scale-[1.015]"
+                    />
+                    {item.tag && (
+                      <span className="absolute top-2 left-2 rounded bg-black/75 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-xs">
+                        {item.tag}
+                      </span>
+                    )}
+                    <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-xs transition-colors group-hover:bg-black/85">
+                      {t.openLightbox} ⤢
+                    </span>
+                  </button>
+                  <figcaption className="border-t border-line/70 p-3">
+                    <h3 className="text-sm font-semibold text-ink wrap-anywhere">{title}</h3>
+                    {caption && <p className="mt-1 text-xs text-soft wrap-anywhere">{caption}</p>}
+                  </figcaption>
+                </figure>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* 1. Scene Previews Gallery */}
       {scenePreviews.length > 0 && activeScene && (
         <section id="scene-previews" className="scroll-mt-16" data-testid="scene-previews-section">
@@ -829,6 +930,66 @@ export function EngineeringWorkbench({ spec, lang }: Props) {
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {/* 4. Software UI / Console / OLED Gallery */}
+      {softwareUi.length > 0 && (
+        <section id="software-ui" className="scroll-mt-16" data-testid="software-ui-section">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-2xl">{t.softwareUiTitle}</h2>
+              <p className="mt-1 text-sm text-soft">{t.softwareUiSubtitle}</p>
+            </div>
+            <span className="text-xs font-medium text-soft tabular-nums">{softwareUi.length}</span>
+          </div>
+          <div
+            className={`mt-4 grid gap-4 ${
+              softwareUi.length === 1 ? 'sm:grid-cols-2' : softwareUi.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3'
+            }`}
+          >
+            {softwareUi.map((item, idx) => {
+              const title = pickText(lang, item.title_zh, item.title_en);
+              const caption = pickText(lang, item.caption_zh, item.caption_en);
+              const viewportLabel = item.viewport ? t.uiViewport[item.viewport] : t.badge.software_ui;
+              return (
+                <figure
+                  key={`${item.url}-${idx}`}
+                  className="overflow-hidden rounded-lg border border-violet-600/25 bg-sheet shadow-xs dark:border-violet-400/30"
+                >
+                  <button
+                    type="button"
+                    data-testid="software-ui-btn"
+                    data-viewport={item.viewport ?? ''}
+                    aria-label={`${t.openLightbox}: ${title}`}
+                    onClick={(e) => openGallery(softwareUiLightboxList, idx, e.currentTarget)}
+                    className="group relative block w-full bg-[#eef0f5] text-left dark:bg-[#141724]"
+                  >
+                    <img
+                      src={item.url}
+                      alt={title}
+                      loading="lazy"
+                      className="aspect-[16/10] w-full object-contain p-2 transition-transform duration-200 group-hover:scale-[1.015]"
+                    />
+                    <span
+                      className={`absolute top-2.5 left-2.5 rounded px-2 py-0.5 font-mono text-xs font-semibold shadow-xs ${uiViewportClass(
+                        item.viewport,
+                      )}`}
+                    >
+                      {viewportLabel}
+                    </span>
+                    <span className="absolute right-2.5 bottom-2.5 rounded-md bg-black/70 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-xs transition-colors group-hover:bg-black/85">
+                      {t.openLightbox} ⤢
+                    </span>
+                  </button>
+                  <figcaption className="border-t border-line/70 p-3.5">
+                    <h3 className="text-sm font-semibold text-ink wrap-anywhere">{title}</h3>
+                    {caption && <p className="mt-1 text-xs text-soft wrap-anywhere">{caption}</p>}
+                  </figcaption>
+                </figure>
+              );
+            })}
+          </div>
         </section>
       )}
 

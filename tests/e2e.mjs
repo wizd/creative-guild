@@ -188,6 +188,8 @@ try {
     assert.equal('papercraft' in data.counts, false);
     assert.ok(data.featureCounts && typeof data.featureCounts.lceda_pcb === 'number');
     assert.equal(typeof data.featureCounts.pcb_3d, 'number');
+    assert.equal(typeof data.featureCounts.software_ui, 'number');
+    assert.equal(typeof data.featureCounts.model_gallery, 'number');
 
     // Removed papercraft category is rejected on REST API and gracefully falls back on UI pages
     const badCat = await fetch(`${BASE}/api/projects?category=papercraft`);
@@ -201,6 +203,8 @@ try {
     assert.equal(typeof data.projects[0].has_pcb_3d, 'boolean');
     assert.equal(typeof data.projects[0].has_assembly_gallery, 'boolean');
     assert.equal(typeof data.projects[0].has_scene_previews, 'boolean');
+    assert.equal(typeof data.projects[0].has_software_ui, 'boolean');
+    assert.equal(typeof data.projects[0].has_model_gallery, 'boolean');
 
     const slug = data.projects[0].slug;
     const detail = await fetch(`${BASE}/api/projects/${slug}`);
@@ -418,6 +422,9 @@ try {
         return res.json();
       }
 
+      const model1 = await uploadMultipart('image', 'model-hero.svg', makeEngineeringSvg('ZXDR-V1 3D Hero', 'Multi-View Enclosure Render', '#54c7a5'), 'image/svg+xml');
+      const uiDesktop = await uploadMultipart('image', 'ui-desktop.svg', makeEngineeringSvg('ZXDR Web Console', 'Desktop Control & Telemetry', '#818cf8'), 'image/svg+xml');
+      const uiOled = await uploadMultipart('image', 'ui-oled.svg', makeEngineeringSvg('ZXDR OLED HUD', '128x64 Status Display', '#fbbf24'), 'image/svg+xml');
       const scene1 = await uploadMultipart('image', 'scene-desk.svg', makeEngineeringSvg('ZXDR-V1 Desk Scene', 'Cycles 2400x1350 Daylight', '#54c7a5'), 'image/svg+xml');
       const scene2 = await uploadMultipart('image', 'scene-night.svg', makeEngineeringSvg('ZXDR-V1 Night Lamp', 'Cycles 2400x1350 Night Mode', '#f2b01e'), 'image/svg+xml');
       const pcbTop = await uploadMultipart('image', 'pcb1-top.svg', makeEngineeringSvg('PCB1 Mainboard TOP', '96x64mm 4-Layer ENIG ERC 0 / DRC 0', '#54c7a5'), 'image/svg+xml');
@@ -477,9 +484,16 @@ try {
               },
             ],
             engineering_spec: {
+              model_gallery: [
+                { url: model1.url, title_zh: '整机外观主视图', title_en: 'Hero 3D Render', caption_zh: '外壳与面板多角度静态图', tag: '3D 渲染' },
+              ],
               scene_previews: [
                 { url: scene1.url, title_zh: '书桌日间实景', title_en: 'Daylight Desk Scene', caption_zh: '自然光桌面摆放效果', caption_en: 'Natural daylight desk setup', resolution: '2400×1350' },
                 { url: scene2.url, title_zh: '床头夜灯实景', title_en: 'Night Lamp Scene', caption_zh: '底部 12 颗 WS2812B 柔和夜灯', caption_en: 'Bottom 12x WS2812B warm night light', resolution: '2400×1350' },
+              ],
+              software_ui: [
+                { url: uiDesktop.url, viewport: 'desktop', title_zh: 'Web 控制台桌面端', title_en: 'Web Console Desktop', caption_zh: '实时设备状态与固件 OTA 面板' },
+                { url: uiOled.url, viewport: 'oled', title_zh: '机身屏显界面', title_en: 'On-Device OLED HUD', caption_zh: '低功耗常亮界面' },
               ],
               pcb: {
                 eda_tool: 'EasyEDA Pro',
@@ -534,27 +548,45 @@ try {
       ).result;
       assert.equal(created.created, true);
 
-      // 1. Verify home page badges & EasyEDA PCB + 3D PCB feature filters
+      // 1. Verify home page badges & EasyEDA PCB + 3D PCB + Software UI feature filters
       const desktop = await open();
       await desktop.goto(`${BASE}/zh`);
-      await desktop.getByRole('link', { name: /3D PCB 视图/ }).click();
+      await desktop.getByRole('link', { name: /^3D PCB\s/ }).click();
       await desktop.waitForURL(/feature=pcb_3d/);
       await desktop.getByText('已显示 1 / 1 个项目').waitFor();
       await desktop.getByTestId('card-engineering-badges').getByText('3D PCB').waitFor();
-      await desktop.getByRole('link', { name: /含嘉立创可打板 PCB/ }).click();
+      await desktop.getByRole('link', { name: /^软件界面\s/ }).click();
+      await desktop.waitForURL(/feature=software_ui/);
+      await desktop.getByText('已显示 1 / 1 个项目').waitFor();
+      await desktop.getByTestId('card-engineering-badges').getByText('软件界面').waitFor();
+      await desktop.getByRole('link', { name: /^嘉立创真板\s/ }).click();
       await desktop.waitForURL(/feature=lceda_pcb/);
       await desktop.getByText('已显示 1 / 1 个项目').waitFor();
       await desktop.getByRole('link', { name: /执行力小达人 ZXDR-V1 Rev D/ }).waitFor();
       assert.equal(await cards(desktop).count(), 1);
-      await desktop.getByTestId('card-engineering-badges').getByText('嘉立创 PCB').waitFor();
+      await desktop.getByTestId('card-engineering-badges').getByText('嘉立创真板').waitFor();
       await desktop.getByTestId('card-engineering-badges').getByText('3D PCB').waitFor();
+      await desktop.getByTestId('card-engineering-badges').getByText('软件界面').waitFor();
       await desktop.getByTestId('card-engineering-badges').getByText('装配图').waitFor();
       await desktop.getByTestId('card-engineering-badges').getByText('场景图').waitFor();
 
       // 2. Verify detail page desktop workbench
       await desktop.goto(`${BASE}/zh/projects/${testSlug}`);
       await desktop.getByTestId('engineering-anchor-nav').waitFor();
-      assert.equal(await desktop.getByTestId('engineering-anchor-nav').getByRole('link').count(), 6);
+      assert.equal(await desktop.getByTestId('engineering-anchor-nav').getByRole('link').count(), 8);
+      await desktop.getByTestId('model-gallery-section').waitFor();
+      await desktop.getByTestId('software-ui-section').waitFor();
+      await desktop.getByTestId('phase-visuals-design').waitFor();
+      await desktop.getByTestId('phase-visuals-prototype').waitFor();
+      await desktop.getByTestId('phase-visuals-manufacturing').waitFor();
+
+      // Lightbox open on software UI screenshot
+      await desktop.getByTestId('software-ui-btn').first().click();
+      const uiLightbox = desktop.getByTestId('image-lightbox');
+      await uiLightbox.waitFor();
+      await uiLightbox.getByText('Web 控制台桌面端').first().waitFor();
+      await desktop.keyboard.press('Escape');
+      assert.equal(await uiLightbox.count(), 0);
 
       // EasyEDA Pro section + external link target/rel
       const lcedaLink = desktop.getByTestId('lceda-open-link');

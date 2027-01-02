@@ -18,6 +18,7 @@ export type {
   AssemblyGalleryItem,
   EngineeringFlags,
   EngineeringSpec,
+  MediaPreview,
   PcbFabFile,
   PcbFabFileKind,
   PcbImage,
@@ -29,6 +30,8 @@ export type {
   QcGate,
   QcGateStatus,
   ScenePreview,
+  SoftwareUiPreview,
+  SoftwareUiViewport,
   WiringRoute,
 } from './engineering.ts';
 
@@ -71,6 +74,50 @@ const bomItem = z
   })
   .refine((v) => v.name_zh || v.name_en, 'name_zh or name_en is required')
   .transform((v) => ({ ...v, name_zh: v.name_zh || v.name_en!, name_en: v.name_en || v.name_zh! }));
+
+const mediaPreviewItem = z
+  .strictObject({
+    url: assetUrl,
+    title_zh: text(160).optional(),
+    title_en: text(160).optional(),
+    caption_zh: text(1000).optional(),
+    caption_en: text(1000).optional(),
+    tag: text(60).optional(),
+  })
+  .refine((v) => v.title_zh || v.title_en, 'title_zh or title_en is required')
+  .transform((v) => ({
+    ...v,
+    title_zh: v.title_zh || v.title_en!,
+    title_en: v.title_en || v.title_zh!,
+    ...(v.caption_zh || v.caption_en
+      ? {
+          caption_zh: v.caption_zh || v.caption_en!,
+          caption_en: v.caption_en || v.caption_zh!,
+        }
+      : {}),
+  }));
+
+const softwareUiItem = z
+  .strictObject({
+    url: assetUrl,
+    viewport: z.enum(['desktop', 'mobile', 'oled', 'hardware']).optional(),
+    title_zh: text(160).optional(),
+    title_en: text(160).optional(),
+    caption_zh: text(1000).optional(),
+    caption_en: text(1000).optional(),
+  })
+  .refine((v) => v.title_zh || v.title_en, 'title_zh or title_en is required')
+  .transform((v) => ({
+    ...v,
+    title_zh: v.title_zh || v.title_en!,
+    title_en: v.title_en || v.title_zh!,
+    ...(v.caption_zh || v.caption_en
+      ? {
+          caption_zh: v.caption_zh || v.caption_en!,
+          caption_en: v.caption_en || v.caption_zh!,
+        }
+      : {}),
+  }));
 
 const scenePreviewItem = z
   .strictObject({
@@ -248,9 +295,11 @@ const qcGateItem = z
   }));
 
 export const engineeringSpecInput = z.strictObject({
+  model_gallery: z.array(mediaPreviewItem).max(30).optional(),
   scene_previews: z.array(scenePreviewItem).max(30).optional(),
   pcb: pcbSpecSchema.optional(),
   assembly_gallery: z.array(assemblyGalleryItem).max(40).optional(),
+  software_ui: z.array(softwareUiItem).max(30).optional(),
   wiring_routes: z.array(wiringRouteItem).max(200).optional(),
   pin_check: z.array(pinCheckItem).max(400).optional(),
   qc_gates: z.array(qcGateItem).max(40).optional(),
@@ -393,7 +442,7 @@ export const getProjectInput = z.strictObject({ project: ref });
 export const listProjectsInput = z.strictObject({
   category: z.enum(CATEGORIES).optional(),
   query: text(200).optional().describe('Matches titles and descriptions in both languages'),
-  feature: z.enum(ENGINEERING_FILTERS).optional().describe('Filter by engineering capability: lceda_pcb, pcb_3d, assembly_gallery, or scene_previews'),
+  feature: z.enum(ENGINEERING_FILTERS).optional().describe('Filter by engineering capability: pcb_3d, lceda_pcb, software_ui, assembly_gallery, scene_previews, or model_gallery'),
   limit: z.number().int().min(1).max(100).default(24),
   offset: z.number().int().min(0).default(0),
   sort: z.enum(SORT_OPTIONS).default('newest'),
@@ -466,6 +515,8 @@ export type Project = {
   has_pcb_3d: boolean;
   has_assembly_gallery: boolean;
   has_scene_previews: boolean;
+  has_software_ui: boolean;
+  has_model_gallery: boolean;
 };
 
 export type ProjectListItem = Omit<Project, 'engineering_spec'>;

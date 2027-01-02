@@ -61,6 +61,8 @@ test('schema migration v1 -> v3 preserves existing projects, adds credentials ta
     assert.equal(project.has_pcb_3d, false);
     assert.equal(project.has_assembly_gallery, false);
     assert.equal(project.has_scene_previews, false);
+    assert.equal(project.has_software_ui, false);
+    assert.equal(project.has_model_gallery, false);
 
     // credentials table exists and accepts inserts
     const tableInfo = upgraded.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='credentials'").get();
@@ -378,7 +380,14 @@ test('MCP engineering_spec CRUD, enhanced BOM fields, lossless upsert merge, and
     assert.equal(filtered.projects[0].engineering_spec, undefined);
 
     const fCounts = countByFeature(db);
-    assert.deepEqual(fCounts, { lceda_pcb: 1, pcb_3d: 0, assembly_gallery: 1, scene_previews: 1 });
+    assert.deepEqual(fCounts, {
+      pcb_3d: 0,
+      lceda_pcb: 1,
+      software_ui: 0,
+      assembly_gallery: 1,
+      scene_previews: 1,
+      model_gallery: 0,
+    });
 
     // Upsert without engineering_spec preserves existing engineering_spec
     const reUpserted = rpc('upsert_project', {
@@ -524,7 +533,14 @@ test('has_pcb_3d flag, featureCounts.pcb_3d filter, 3d_top/3d_bottom sorting, an
         images: [{ url: '/assets/images/b1-3d.png', side: '3d_top', title_zh: '3D 正面', title_en: '3D Top' }],
       },
     }),
-    { has_lceda_pcb: false, has_pcb_3d: true, has_assembly_gallery: false, has_scene_previews: false },
+    {
+      has_lceda_pcb: false,
+      has_pcb_3d: true,
+      has_assembly_gallery: false,
+      has_scene_previews: false,
+      has_software_ui: false,
+      has_model_gallery: false,
+    },
   );
   assert.deepEqual(
     computeEngineeringFlags({
@@ -533,7 +549,14 @@ test('has_pcb_3d flag, featureCounts.pcb_3d filter, 3d_top/3d_bottom sorting, an
         images: [{ url: '/assets/images/b1-2d.png', side: 'top', title_zh: '2D 正面', title_en: '2D Top' }],
       },
     }),
-    { has_lceda_pcb: true, has_pcb_3d: false, has_assembly_gallery: false, has_scene_previews: false },
+    {
+      has_lceda_pcb: true,
+      has_pcb_3d: false,
+      has_assembly_gallery: false,
+      has_scene_previews: false,
+      has_software_ui: false,
+      has_model_gallery: false,
+    },
   );
   assert.deepEqual(
     computeEngineeringFlags({
@@ -542,7 +565,14 @@ test('has_pcb_3d flag, featureCounts.pcb_3d filter, 3d_top/3d_bottom sorting, an
         images: [{ url: '/assets/images/b1-3d-bot.png', side: '3d_bottom', title_zh: '3D 背面', title_en: '3D Bottom' }],
       },
     }),
-    { has_lceda_pcb: true, has_pcb_3d: true, has_assembly_gallery: false, has_scene_previews: false },
+    {
+      has_lceda_pcb: true,
+      has_pcb_3d: true,
+      has_assembly_gallery: false,
+      has_scene_previews: false,
+      has_software_ui: false,
+      has_model_gallery: false,
+    },
   );
 
   // 2. sortPcbImages always places 3d_top / 3d_bottom before top / bottom / schematic while preserving board pairs
@@ -630,10 +660,12 @@ test('has_pcb_3d flag, featureCounts.pcb_3d filter, 3d_top/3d_bottom sorting, an
     });
 
     assert.deepEqual(countByFeature(db), {
-      lceda_pcb: 2,
       pcb_3d: 2,
+      lceda_pcb: 2,
+      software_ui: 0,
       assembly_gallery: 0,
       scene_previews: 0,
+      model_gallery: 0,
     });
 
     const only3d = rpc('list_projects', { feature: 'pcb_3d' }).result;
@@ -646,6 +678,100 @@ test('has_pcb_3d flag, featureCounts.pcb_3d filter, 3d_top/3d_bottom sorting, an
     const onlyFab = rpc('list_projects', { feature: 'lceda_pcb' }).result;
     assert.equal(onlyFab.total, 2);
     assert.deepEqual(onlyFab.projects.map((p: any) => p.slug).sort(), ['pcb-fab-2d-only', 'pcb-fab-and-3d']);
+  } finally {
+    db.close();
+    fs.rmSync(uploadDir, { recursive: true, force: true });
+  }
+});
+
+test('model_gallery and software_ui schemas, flags, featureCounts, and MCP filtering work end to end', () => {
+  assert.deepEqual(
+    computeEngineeringFlags({
+      model_gallery: [{ url: '/assets/images/m1.png', title_zh: '正面 3D', title_en: 'Front 3D', tag: '3D 渲染' }],
+      software_ui: [
+        { url: '/assets/images/ui-web.png', viewport: 'desktop', title_zh: 'Web 控制台', title_en: 'Web Console' },
+        { url: '/assets/images/ui-oled.png', viewport: 'oled', title_zh: 'OLED 屏显', title_en: 'OLED UI' },
+      ],
+    }),
+    {
+      has_lceda_pcb: false,
+      has_pcb_3d: false,
+      has_assembly_gallery: false,
+      has_scene_previews: false,
+      has_software_ui: true,
+      has_model_gallery: true,
+    },
+  );
+
+  const db = openDb(':memory:');
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-visuals-'));
+  try {
+    const rpc = (method: string, params?: unknown) =>
+      handleRpc(
+        { jsonrpc: '2.0', id: 1, method, params },
+        { db, siteUrl: 'https://guild.test', auth: authenticateBearer(db, 'Bearer secret', 'secret'), uploadDir },
+      ) as any;
+
+    const p1 = rpc('upsert_project', {
+      slug: 'visual-full-project',
+      title_zh: '全视觉项目',
+      title_en: 'Full Visual Project',
+      category: 'electronics',
+      engineering_spec: {
+        model_gallery: [
+          { url: '/assets/images/hero-3d.png', title_zh: '成品三视图', tag: '3D 渲染', caption_zh: '外壳多角度视图' },
+        ],
+        software_ui: [
+          { url: '/assets/images/console.png', viewport: 'desktop', title_zh: '桌面控制台', caption_zh: '实时曲线与参数' },
+          { url: '/assets/images/mobile.png', viewport: 'mobile', title_en: 'Mobile Provisioning' },
+        ],
+      },
+    }).result;
+    assert.equal(p1.created, true);
+    assert.equal(p1.project.has_model_gallery, true);
+    assert.equal(p1.project.has_software_ui, true);
+    assert.equal(p1.project.has_lceda_pcb, false);
+    assert.equal(p1.project.engineering_spec.model_gallery[0].title_en, '成品三视图');
+    assert.equal(p1.project.engineering_spec.software_ui[1].title_zh, 'Mobile Provisioning');
+
+    // Model-only project (no software_ui)
+    rpc('upsert_project', {
+      slug: 'visual-model-only',
+      title_en: 'Model Only',
+      category: '3d-print',
+      engineering_spec: {
+        model_gallery: [{ url: '/assets/images/m2.png', title_en: 'Isometric View' }],
+      },
+    });
+
+    // Reject invalid viewport enum
+    const badViewport = rpc('upsert_project', {
+      slug: 'bad-ui-viewport',
+      title_en: 'Bad Viewport',
+      category: 'electronics',
+      engineering_spec: {
+        software_ui: [{ url: '/assets/images/x.png', viewport: 'vr-headset', title_en: 'Invalid' }],
+      },
+    });
+    assert.ok(badViewport.error && badViewport.error.code === -32602);
+
+    assert.deepEqual(countByFeature(db), {
+      pcb_3d: 0,
+      lceda_pcb: 0,
+      software_ui: 1,
+      assembly_gallery: 0,
+      scene_previews: 0,
+      model_gallery: 2,
+    });
+
+    const uiFiltered = rpc('list_projects', { feature: 'software_ui' }).result;
+    assert.equal(uiFiltered.total, 1);
+    assert.equal(uiFiltered.projects[0].slug, 'visual-full-project');
+    assert.equal(uiFiltered.projects[0].has_software_ui, true);
+
+    const modelFiltered = rpc('list_projects', { feature: 'model_gallery' }).result;
+    assert.equal(modelFiltered.total, 2);
+    assert.ok(modelFiltered.projects.every((p: any) => p.has_model_gallery === true));
   } finally {
     db.close();
     fs.rmSync(uploadDir, { recursive: true, force: true });

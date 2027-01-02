@@ -37,10 +37,14 @@ export function GET(request: Request) {
     feature = 'lceda_pcb';
   } else if (searchParams.get('has_pcb_3d') === '1' || searchParams.get('has_pcb_3d') === 'true') {
     feature = 'pcb_3d';
+  } else if (searchParams.get('has_software_ui') === '1' || searchParams.get('has_software_ui') === 'true') {
+    feature = 'software_ui';
   } else if (searchParams.get('has_assembly_gallery') === '1' || searchParams.get('has_assembly_gallery') === 'true') {
     feature = 'assembly_gallery';
   } else if (searchParams.get('has_scene_previews') === '1' || searchParams.get('has_scene_previews') === 'true') {
     feature = 'scene_previews';
+  } else if (searchParams.get('has_model_gallery') === '1' || searchParams.get('has_model_gallery') === 'true') {
+    feature = 'model_gallery';
   }
 
   const rawLimit = searchParams.get('limit');

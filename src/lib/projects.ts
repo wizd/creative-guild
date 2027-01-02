@@ -21,7 +21,18 @@ import {
   type UpsertProjectInput,
 } from './schema.ts';
 
-type DbColumns = Omit<Project, 'phases' | 'bom' | 'engineering_spec' | 'has_lceda_pcb' | 'has_pcb_3d' | 'has_assembly_gallery' | 'has_scene_previews'> & {
+type DbColumns = Omit<
+  Project,
+  | 'phases'
+  | 'bom'
+  | 'engineering_spec'
+  | 'has_lceda_pcb'
+  | 'has_pcb_3d'
+  | 'has_assembly_gallery'
+  | 'has_scene_previews'
+  | 'has_software_ui'
+  | 'has_model_gallery'
+> & {
   phases: string;
   bom: string;
   engineering_spec: string | null;
@@ -94,8 +105,10 @@ function freeSlug(db: Db, wanted: string) {
 const FEATURE_SQL: Record<EngineeringFilter, string> = {
   lceda_pcb: `(engineering_spec IS NOT NULL AND json_type(engineering_spec, '$.pcb') = 'object' AND json_extract(engineering_spec, '$.pcb.fab_ready') = 1)`,
   pcb_3d: `(engineering_spec IS NOT NULL AND json_type(engineering_spec, '$.pcb.images') = 'array' AND EXISTS (SELECT 1 FROM json_each(engineering_spec, '$.pcb.images') WHERE json_extract(value, '$.side') IN ('3d_top', '3d_bottom')))`,
+  software_ui: `(engineering_spec IS NOT NULL AND COALESCE(json_array_length(engineering_spec, '$.software_ui'), 0) > 0)`,
   assembly_gallery: `(engineering_spec IS NOT NULL AND COALESCE(json_array_length(engineering_spec, '$.assembly_gallery'), 0) > 0)`,
   scene_previews: `(engineering_spec IS NOT NULL AND COALESCE(json_array_length(engineering_spec, '$.scene_previews'), 0) > 0)`,
+  model_gallery: `(engineering_spec IS NOT NULL AND COALESCE(json_array_length(engineering_spec, '$.model_gallery'), 0) > 0)`,
 };
 
 function filter({
@@ -284,6 +297,8 @@ export function upsertProject(
       updated.has_pcb_3d = flags.has_pcb_3d;
       updated.has_assembly_gallery = flags.has_assembly_gallery;
       updated.has_scene_previews = flags.has_scene_previews;
+      updated.has_software_ui = flags.has_software_ui;
+      updated.has_model_gallery = flags.has_model_gallery;
       save(db, updated);
       return { ok: true as const, project: updated, created: false };
     })

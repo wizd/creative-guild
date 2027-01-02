@@ -17,9 +17,14 @@ export function ProjectCard({
 }) {
   const t = getDict(lang);
   const done = project.phases.filter((p) => p.status === 'done').length;
-  const hasBadges = Boolean(
-    project.has_lceda_pcb || project.has_pcb_3d || project.has_assembly_gallery || project.has_scene_previews,
+  const hasPrimaryBadges = Boolean(
+    project.has_lceda_pcb ||
+      project.has_pcb_3d ||
+      project.has_software_ui ||
+      project.has_assembly_gallery ||
+      project.has_scene_previews,
   );
+  const hasBadges = hasPrimaryBadges || Boolean(project.has_model_gallery);
 
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-lg border border-line bg-sheet transition-colors focus-within:border-mat hover:border-mat">
@@ -56,6 +61,14 @@ export function ProjectCard({
                 {t.badge.pcb_3d}
               </span>
             )}
+            {project.has_software_ui && (
+              <span
+                data-testid="badge-software-ui"
+                className="inline-flex items-center rounded border border-violet-600/35 bg-violet-500/12 px-2 py-0.5 text-xs font-semibold text-violet-800 dark:border-violet-400/40 dark:bg-violet-400/15 dark:text-violet-200"
+              >
+                {t.badge.software_ui}
+              </span>
+            )}
             {project.has_assembly_gallery && (
               <span className="inline-flex items-center rounded border border-line bg-page px-2 py-0.5 text-xs font-medium text-ink">
                 {t.badge.assembly_gallery}
@@ -64,6 +77,14 @@ export function ProjectCard({
             {project.has_scene_previews && (
               <span className="inline-flex items-center rounded border border-line bg-page px-2 py-0.5 text-xs font-medium text-ink">
                 {t.badge.scene_previews}
+              </span>
+            )}
+            {!hasPrimaryBadges && project.has_model_gallery && (
+              <span
+                data-testid="badge-model-gallery"
+                className="inline-flex items-center rounded border border-line bg-page px-2 py-0.5 text-xs font-medium text-soft"
+              >
+                {t.badge.model_gallery}
               </span>
             )}
           </div>
