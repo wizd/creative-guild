@@ -394,12 +394,17 @@ test('companion extension ZIP contains valid MV3 manifest with strict minimal pe
 
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ['storage']);
-  assert.deepEqual(manifest.host_permissions, [
+  assert.ok(Array.isArray(manifest.host_permissions) && manifest.host_permissions.length >= 40);
+  for (const coreHost of [
     'https://guild.vcorp.ai/*',
     'https://*.xometry.com/*',
     'https://*.mfg.com/*',
     'https://*.thomasnet.com/*',
-  ]);
+  ]) {
+    assert.ok(manifest.host_permissions.includes(coreHost), `Missing core host permission ${coreHost}`);
+  }
+  assert.equal(manifest.host_permissions.includes('<all_urls>'), false, 'Must never request <all_urls>');
+  assert.equal(manifest.host_permissions.includes('*://*/*'), false, 'Must never request wildcard scheme/host');
 
   for (const required of [
     'creative-guild-order-companion/content-guild.js',

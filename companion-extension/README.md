@@ -1,13 +1,13 @@
-# Creative Guild Order Companion (Chrome MV3)
+# Creative Guild Full-Lifecycle Outlet Companion v2.0 (Chrome MV3)
 
-Open-source, zero-trust Chrome extension that assists makers when ordering open-source hardware parts on **Xometry.com**, **MFG.com**, and **Thomasnet.com** using their own browser accounts.
+Open-source, zero-trust Chrome extension that assists makers across all **5 full-lifecycle stages × 41 verified outlets** — PCB fabrication (JLC / JLCPCB / PCBWay / Seeed Fusion / OSH Park / NextPCB / AISLER / Elecrow), 3D printing (Bambu MakerWorld CN & Global / JLC3DP / WeNext / Craftcloud / PCBWay 3D / Printables), CNC & OEM manufacturing (Xometry / MFG.com / Thomasnet / JLCCNC / 1688), crowdfunding (Kickstarter / Indiegogo / Crowd Supply / BackerKit / Modian / Xiaomi Youpin / Makuake), and retail/digital channels (Taobao / JD / Pinduoduo / Xiaohongshu / Douyin Shop / Amazon / Walmart / Etsy / Shopify / Tindie / Lectronz / Cults3D / Creem) — using your own browser sessions.
 
 ## Zero-Trust Guarantees
 
-- **Minimal Permissions**: Only `storage` + explicit host permissions for `https://guild.vcorp.ai/*`, `https://*.xometry.com/*`, `https://*.mfg.com/*`, and `https://*.thomasnet.com/*`.
-- **No Credential Handling**: Never reads, stores, or transmits passwords, Auth0 tokens, or cookies.
-- **No CAPTCHA Bypass**: Never touches Google reCAPTCHA or DataDome challenges; users complete any verification manually.
-- **Human-in-the-Loop**: Never auto-clicks Checkout, Place Order, Payment, or Submit RFQ buttons.
+- **Minimal Permissions**: Only `storage` + explicit domain allowlist in `manifest.json` (never `<all_urls>`).
+- **No Credential Handling**: Never reads, stores, or transmits passwords, OAuth tokens, or cookies.
+- **No CAPTCHA Bypass**: Never touches reCAPTCHA, DataDome, or platform anti-bot checks; users complete verification manually.
+- **Human-in-the-Loop**: Never auto-clicks Checkout, Place Order, Submit RFQ, or Publish buttons.
 
 ## Installation (Unpacked)
 

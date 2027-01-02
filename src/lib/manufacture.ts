@@ -87,6 +87,7 @@ export type ManufacturingConfig = {
 
 export type AccountPreferences = {
   accounts: Record<ManufacturePlatformId, AccountReadyState>;
+  outletAccounts?: Record<string, AccountReadyState>;
   mfgPrivateRfqUrl: string;
   defaultZip: string;
   defaultRegion: string;
@@ -94,14 +95,25 @@ export type AccountPreferences = {
   defaultTolerance: string;
 };
 
+export type TrackedOrderStage = 'pcb' | 'print3d' | 'cnc_mfg' | 'crowdfunding' | 'retail';
+
+export type TrackedOrderConfig = Omit<ManufacturingConfig, 'platform'> & {
+  platform: string;
+  pcbAssembly?: 'bare' | 'pcba';
+  printTech?: string;
+  channelMode?: 'finished' | 'diy_kit' | 'digital';
+  targetPrice?: string;
+};
+
 export type TrackedOrder = {
   id: string;
   projectSlug: string;
   projectTitleZh: string;
   projectTitleEn: string;
-  platform: ManufacturePlatformId;
+  platform: string;
+  stage?: TrackedOrderStage;
   status: OrderStatus;
-  config: ManufacturingConfig;
+  config: TrackedOrderConfig;
   targetUrl: string;
   quoteUrl: string;
   quoteAmount: string;
@@ -571,6 +583,11 @@ export const PLATFORMS: Record<ManufacturePlatformId, PlatformSpec> = {
 
 export const DEFAULT_ACCOUNT_PREFS: AccountPreferences = {
   accounts: {
+    xometry: 'not_registered',
+    mfg: 'not_registered',
+    thomasnet: 'not_registered',
+  },
+  outletAccounts: {
     xometry: 'not_registered',
     mfg: 'not_registered',
     thomasnet: 'not_registered',
@@ -1141,23 +1158,58 @@ function emitStoreChange() {
 }
 
 export function loadAccountPreferences(): AccountPreferences {
-  if (typeof window === 'undefined') return { ...DEFAULT_ACCOUNT_PREFS, accounts: { ...DEFAULT_ACCOUNT_PREFS.accounts } };
+  if (typeof window === 'undefined') {
+    return {
+      ...DEFAULT_ACCOUNT_PREFS,
+      accounts: { ...DEFAULT_ACCOUNT_PREFS.accounts },
+      outletAccounts: { ...DEFAULT_ACCOUNT_PREFS.outletAccounts },
+    };
+  }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.prefs);
-    if (!raw) return { ...DEFAULT_ACCOUNT_PREFS, accounts: { ...DEFAULT_ACCOUNT_PREFS.accounts } };
+    if (!raw) {
+      return {
+        ...DEFAULT_ACCOUNT_PREFS,
+        accounts: { ...DEFAULT_ACCOUNT_PREFS.accounts },
+        outletAccounts: { ...DEFAULT_ACCOUNT_PREFS.outletAccounts },
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<AccountPreferences>;
+    const xometryState: AccountReadyState = ACCOUNT_READY_STATES.includes(parsed.accounts?.xometry as AccountReadyState)
+      ? (parsed.accounts!.xometry as AccountReadyState)
+      : ACCOUNT_READY_STATES.includes(parsed.outletAccounts?.xometry as AccountReadyState)
+        ? (parsed.outletAccounts!.xometry as AccountReadyState)
+        : 'not_registered';
+    const mfgState: AccountReadyState = ACCOUNT_READY_STATES.includes(parsed.accounts?.mfg as AccountReadyState)
+      ? (parsed.accounts!.mfg as AccountReadyState)
+      : ACCOUNT_READY_STATES.includes(parsed.outletAccounts?.mfg as AccountReadyState)
+        ? (parsed.outletAccounts!.mfg as AccountReadyState)
+        : 'not_registered';
+    const thomasnetState: AccountReadyState = ACCOUNT_READY_STATES.includes(parsed.accounts?.thomasnet as AccountReadyState)
+      ? (parsed.accounts!.thomasnet as AccountReadyState)
+      : ACCOUNT_READY_STATES.includes(parsed.outletAccounts?.thomasnet as AccountReadyState)
+        ? (parsed.outletAccounts!.thomasnet as AccountReadyState)
+        : 'not_registered';
+
+    const outletAccounts: Record<string, AccountReadyState> = {};
+    if (parsed.outletAccounts && typeof parsed.outletAccounts === 'object') {
+      for (const [k, v] of Object.entries(parsed.outletAccounts)) {
+        if (/^[a-z0-9_]{2,40}$/.test(k) && ACCOUNT_READY_STATES.includes(v as AccountReadyState)) {
+          outletAccounts[k] = v as AccountReadyState;
+        }
+      }
+    }
+    outletAccounts.xometry = xometryState;
+    outletAccounts.mfg = mfgState;
+    outletAccounts.thomasnet = thomasnetState;
+
     return {
       accounts: {
-        xometry: ACCOUNT_READY_STATES.includes(parsed.accounts?.xometry as AccountReadyState)
-          ? (parsed.accounts!.xometry as AccountReadyState)
-          : 'not_registered',
-        mfg: ACCOUNT_READY_STATES.includes(parsed.accounts?.mfg as AccountReadyState)
-          ? (parsed.accounts!.mfg as AccountReadyState)
-          : 'not_registered',
-        thomasnet: ACCOUNT_READY_STATES.includes(parsed.accounts?.thomasnet as AccountReadyState)
-          ? (parsed.accounts!.thomasnet as AccountReadyState)
-          : 'not_registered',
+        xometry: xometryState,
+        mfg: mfgState,
+        thomasnet: thomasnetState,
       },
+      outletAccounts,
       mfgPrivateRfqUrl: sanitizeMfgPrivateRfqUrl(parsed.mfgPrivateRfqUrl) ?? '',
       defaultZip: typeof parsed.defaultZip === 'string' ? parsed.defaultZip.slice(0, 24) : DEFAULT_ACCOUNT_PREFS.defaultZip,
       defaultRegion: typeof parsed.defaultRegion === 'string' ? parsed.defaultRegion.slice(0, 60) : DEFAULT_ACCOUNT_PREFS.defaultRegion,
@@ -1168,14 +1220,27 @@ export function loadAccountPreferences(): AccountPreferences {
           : DEFAULT_ACCOUNT_PREFS.defaultTolerance,
     };
   } catch {
-    return { ...DEFAULT_ACCOUNT_PREFS, accounts: { ...DEFAULT_ACCOUNT_PREFS.accounts } };
+    return {
+      ...DEFAULT_ACCOUNT_PREFS,
+      accounts: { ...DEFAULT_ACCOUNT_PREFS.accounts },
+      outletAccounts: { ...DEFAULT_ACCOUNT_PREFS.outletAccounts },
+    };
   }
 }
 
 export function saveAccountPreferences(prefs: AccountPreferences): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs));
+    const synced: AccountPreferences = {
+      ...prefs,
+      outletAccounts: {
+        ...(prefs.outletAccounts ?? {}),
+        xometry: prefs.accounts.xometry,
+        mfg: prefs.accounts.mfg,
+        thomasnet: prefs.accounts.thomasnet,
+      },
+    };
+    window.localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(synced));
     emitStoreChange();
   } catch {
     // Ignore storage quota / private mode failures gracefully.
@@ -1189,10 +1254,23 @@ export function loadTrackedOrders(): TrackedOrder[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (o): o is TrackedOrder =>
-        Boolean(o && typeof o === 'object' && typeof o.id === 'string' && typeof o.projectSlug === 'string' && isManufacturePlatform(o.platform)),
-    );
+    return parsed
+      .filter(
+        (o): o is TrackedOrder =>
+          Boolean(
+            o &&
+              typeof o === 'object' &&
+              typeof o.id === 'string' &&
+              typeof o.projectSlug === 'string' &&
+              typeof o.platform === 'string' &&
+              /^[a-z0-9_]{2,40}$/.test(o.platform),
+          ),
+      )
+      .map((o) => ({
+        ...o,
+        // Automatic migration for legacy R78 records without explicit stage
+        stage: o.stage ?? (isManufacturePlatform(o.platform) ? 'cnc_mfg' : undefined),
+      }));
   } catch {
     return [];
   }
@@ -1264,7 +1342,10 @@ export function broadcastExtensionHandoff(payload: {
   orderId: string;
   projectSlug: string;
   projectTitle: string;
-  platform: ManufacturePlatformId;
+  platform: string;
+  stage?: TrackedOrderStage;
+  displayName?: string;
+  briefLang?: 'zh' | 'en';
   process: string;
   material: string;
   finish: string;
@@ -1272,6 +1353,8 @@ export function broadcastExtensionHandoff(payload: {
   qty: number;
   leadTime: string;
   englishRfqBrief: string;
+  outletBrief?: string;
+  steps?: readonly string[];
   lang: 'zh' | 'en';
 }): void {
   if (typeof window === 'undefined') return;
@@ -1279,7 +1362,7 @@ export function broadcastExtensionHandoff(payload: {
     window.postMessage(
       {
         type: 'CREATIVE_GUILD_RFQ_HANDOFF',
-        version: 1,
+        version: 2,
         payload,
       },
       window.location.origin,
@@ -1289,7 +1372,7 @@ export function broadcastExtensionHandoff(payload: {
   }
 }
 
-export function buildRfqPackDownloadUrl(slug: string, config: ManufacturingConfig, format?: 'manifest'): string {
+export function buildRfqPackDownloadUrl(slug: string, config: TrackedOrderConfig, format?: 'manifest'): string {
   const params = new URLSearchParams();
   params.set('platform', config.platform);
   if (format) params.set('format', format);
@@ -1300,6 +1383,11 @@ export function buildRfqPackDownloadUrl(slug: string, config: ManufacturingConfi
   if (config.qty) params.set('qty', String(config.qty));
   if (config.leadTime) params.set('leadTime', config.leadTime);
   if (config.notes) params.set('notes', config.notes);
+  if (config.thomasMode) params.set('thomasMode', config.thomasMode);
+  if (config.pcbAssembly) params.set('pcbAssembly', config.pcbAssembly);
+  if (config.printTech) params.set('printTech', config.printTech);
+  if (config.channelMode) params.set('channelMode', config.channelMode);
+  if (config.targetPrice) params.set('targetPrice', config.targetPrice);
   return `/api/projects/${encodeURIComponent(slug)}/rfq-pack?${params.toString()}`;
 }
 

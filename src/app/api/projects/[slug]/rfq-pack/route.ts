@@ -1,7 +1,12 @@
 import { getDb } from '@/lib/db.ts';
-import { isManufacturePlatform, sanitizeMfgPrivateRfqUrl } from '@/lib/manufacture.ts';
+import { analyzeProjectManufacturing, sanitizeMfgPrivateRfqUrl } from '@/lib/manufacture.ts';
+import { OUTLET_IDS, isOutletId, type OutletPackConfig } from '@/lib/outlets.ts';
 import { getProject } from '@/lib/projects.ts';
-import { buildRfqManifest, buildRfqPackZip, resolveEffectiveConfig } from '@/lib/rfq-pack.ts';
+import {
+  buildOutletManifest,
+  buildOutletPackZip,
+  buildProjectOutletsOverview,
+} from '@/lib/rfq-pack.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,21 +23,36 @@ export async function GET(request: Request, { params }: Context) {
   }
 
   const url = new URL(request.url);
+  const format = url.searchParams.get('format');
+  const mfgPrivateRfqUrl = sanitizeMfgPrivateRfqUrl(url.searchParams.get('mfgPrivateRfqUrl')) ?? undefined;
+
+  if (format === 'overview') {
+    const overview = buildProjectOutletsOverview(project, { mfgPrivateRfqUrl });
+    return Response.json(overview, { status: 200, headers: NO_STORE });
+  }
+
   const rawPlatform = url.searchParams.get('platform');
-  if (rawPlatform && !isManufacturePlatform(rawPlatform)) {
+  if (rawPlatform && !isOutletId(rawPlatform)) {
     return Response.json(
-      { error: 'platform must be one of xometry, mfg, thomasnet' },
+      { error: `Invalid platform. Must be one of the ${OUTLET_IDS.length} verified outlets.` },
       { status: 400, headers: NO_STORE },
     );
   }
 
+  const outletId =
+    rawPlatform && isOutletId(rawPlatform)
+      ? rawPlatform
+      : analyzeProjectManufacturing(project).recommendedPlatform;
   const rawQty = url.searchParams.get('qty');
   const parsedQty = rawQty ? Number(rawQty) : undefined;
   const thomasMode = url.searchParams.get('thomasMode') === 'instant_quote' ? 'instant_quote' : 'search';
-  const mfgPrivateRfqUrl = sanitizeMfgPrivateRfqUrl(url.searchParams.get('mfgPrivateRfqUrl')) ?? undefined;
+  const pcbAssembly = url.searchParams.get('pcbAssembly') === 'pcba' ? 'pcba' : 'bare';
+  const rawChannel = url.searchParams.get('channelMode');
+  const channelMode =
+    rawChannel === 'diy_kit' || rawChannel === 'digital' || rawChannel === 'finished' ? rawChannel : undefined;
 
-  const config = resolveEffectiveConfig(project, {
-    platform: rawPlatform && isManufacturePlatform(rawPlatform) ? rawPlatform : undefined,
+  const config: Partial<OutletPackConfig> = {
+    outlet: outletId,
     process: url.searchParams.get('process') ?? undefined,
     material: url.searchParams.get('material') ?? undefined,
     finish: url.searchParams.get('finish') ?? undefined,
@@ -41,14 +61,18 @@ export async function GET(request: Request, { params }: Context) {
     leadTime: url.searchParams.get('leadTime') ?? undefined,
     notes: url.searchParams.get('notes') ?? undefined,
     thomasMode,
-  });
+    pcbAssembly,
+    printTech: url.searchParams.get('printTech') ?? undefined,
+    channelMode,
+    targetPrice: url.searchParams.get('targetPrice') ?? undefined,
+  };
 
-  if (url.searchParams.get('format') === 'manifest') {
-    const manifest = buildRfqManifest(project, config, { mfgPrivateRfqUrl });
+  if (format === 'manifest') {
+    const manifest = buildOutletManifest(project, outletId, config, { mfgPrivateRfqUrl });
     return Response.json(manifest, { status: 200, headers: NO_STORE });
   }
 
-  const { zipBuffer, filename } = buildRfqPackZip(project, config, { mfgPrivateRfqUrl });
+  const { zipBuffer, filename } = buildOutletPackZip(project, outletId, config, { mfgPrivateRfqUrl });
   return new Response(new Uint8Array(zipBuffer), {
     status: 200,
     headers: {

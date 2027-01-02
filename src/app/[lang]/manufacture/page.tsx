@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { ManufactureHub, type HubProjectOption } from '@/components/manufacture-hub.tsx';
-import { getDb } from '@/lib/db.ts';
+import { ManufactureHub } from '@/components/manufacture-hub.tsx';
+import { loadHubProjects } from '@/lib/hub-projects.ts';
 import { getDict, isLang } from '@/lib/i18n.ts';
-import { listProjects } from '@/lib/projects.ts';
-import { listProjectsInput } from '@/lib/schema.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,11 +12,11 @@ type Props = { params: Promise<{ lang: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { lang } = await params;
   if (!isLang(lang)) return {};
-  const title = lang === 'zh' ? '制造下单与持续指引中心' : 'Manufacturing Order & Guide Hub';
+  const title = lang === 'zh' ? '全链路制造与上架出口中心' : 'Full-Lifecycle Outlets & Manufacturing Hub';
   const description =
     lang === 'zh'
-      ? '使用您自己的 Xometry / MFG.com / Thomasnet 买家账号直接为创客公会开源项目发单报价、下载发单包与使用 Chrome 伴侣插件。'
-      : 'Order parts directly with your own Xometry, MFG.com, and Thomasnet buyer accounts, download RFQ packs, and track quotes across all Creative Guild projects.';
+      ? '创客公会全链路多出口中心：覆盖 PCB 打板、拓竹/云端 3D 打印、CNC/1688 柔性打样、国内外众筹与全渠道电商/数字上架（5 大阶段 × 41 核验出口），配套 Chrome 伴侣插件 v2.0。'
+      : 'Full-lifecycle outlet hub across 5 stages and 41 verified outlets: PCB fab, Bambu & cloud 3D printing, US/China CNC & OEM, crowdfunding, and retail/digital launch with Chrome Companion v2.0.';
   return {
     title,
     description,
@@ -33,20 +31,7 @@ export default async function ManufacturePage({ params }: Props) {
   const { lang } = await params;
   if (!isLang(lang)) notFound();
   const t = getDict(lang);
-
-  const db = getDb();
-  const firstBatch = listProjects(db, listProjectsInput.parse({ limit: 100, offset: 0, sort: 'newest' }));
-  const secondBatch =
-    firstBatch.total > 100
-      ? listProjects(db, listProjectsInput.parse({ limit: 100, offset: 100, sort: 'newest' })).projects
-      : [];
-
-  const projects: HubProjectOption[] = [...firstBatch.projects, ...secondBatch].map((p) => ({
-    slug: p.slug,
-    title_zh: p.title_zh,
-    title_en: p.title_en,
-    category: p.category,
-  }));
+  const projects = loadHubProjects();
 
   return (
     <Suspense fallback={<div className="py-12 text-center text-soft">{t.loadingProjects}</div>}>

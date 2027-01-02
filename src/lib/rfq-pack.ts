@@ -7,10 +7,22 @@ import {
   buildEnglishRfqBrief,
   buildRfqPackDownloadUrl,
   buildVendorTargetUrl,
+  isManufacturePlatform,
   sanitizeCadFilename,
-  type ManufacturingConfig,
   type ManufacturePlatformId,
+  type ManufacturingConfig,
 } from './manufacture.ts';
+import {
+  OUTLETS,
+  STAGE_META,
+  analyzeProjectOutlets,
+  buildOutletBrief,
+  buildOutletPackDownloadUrl,
+  buildOutletTargetUrl,
+  buildPcbPrototypeWarningText,
+  type OutletId,
+  type OutletPackConfig,
+} from './outlets.ts';
 import type { Project } from './schema.ts';
 import { siteUrl } from './site.ts';
 import { buildZip, type ZipEntry } from './zip.ts';
@@ -18,8 +30,28 @@ import { buildZip, type ZipEntry } from './zip.ts';
 /** Hard memory guard on the 1 GB production container (40 MB max total embedded payload). */
 export const MAX_RFQ_PACK_BYTES = 40 * 1024 * 1024;
 export const MAX_SINGLE_PACKED_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_MEDIA_PACK_BYTES = 15 * 1024 * 1024;
+export const MAX_MEDIA_PACK_FILES = 8;
 
-const ALLOWED_PUBLIC_EXTS = new Set(['stl', '3mf', 'step', 'stp', 'dxf', 'dwg', 'glb', 'gltf', 'pdf', 'zip', 'csv']);
+const ALLOWED_PUBLIC_EXTS = new Set([
+  'stl',
+  '3mf',
+  'step',
+  'stp',
+  'dxf',
+  'dwg',
+  'plt',
+  'glb',
+  'gltf',
+  'pdf',
+  'zip',
+  'csv',
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'svg',
+]);
 
 /**
  * Escapes one cell according to RFC-4180 CSV rules.
@@ -356,6 +388,367 @@ export function buildRfqPackZip(
   const zipBuffer = buildZip(entries);
   const safeSlug = project.slug.replace(/[^a-z0-9-]/g, '') || 'project';
   const filename = `${safeSlug}-${config.platform}-rfq-pack.zip`;
+
+  return {
+    zipBuffer,
+    filename,
+    packedFiles: entries.map((e) => e.name),
+    skippedFiles,
+  };
+}
+
+// =========================================================================
+// FULL-LIFECYCLE 5-STAGE × 41-OUTLET OVERVIEW, MANIFEST & ZIP PACKER
+// =========================================================================
+
+export function buildProjectOutletsOverview(
+  project: Project,
+  options?: { siteOrigin?: string; mfgPrivateRfqUrl?: string },
+) {
+  const origin = options?.siteOrigin || siteUrl();
+  const analysis = analyzeProjectOutlets(project);
+  return {
+    schemaVersion: '2.0.0',
+    generatedAt: new Date().toISOString(),
+    project: {
+      slug: project.slug,
+      title_zh: project.title_zh,
+      title_en: project.title_en,
+      category: project.category,
+      cost_estimate: project.cost_estimate,
+      license: project.license,
+      github_url: project.github_url,
+      bomCount: project.bom.length,
+    },
+    analysis,
+    stagesMeta: STAGE_META,
+    outletCount: Object.keys(OUTLETS).length,
+    packEndpoint: `${origin}/api/projects/${encodeURIComponent(project.slug)}/outlet-pack`,
+    zeroTrustNotice:
+      'Creative Guild never stores third-party credentials or cookies, never bypasses CAPTCHA, and never auto-clicks checkout, submit, or publish buttons.',
+  };
+}
+
+type StageFileCandidate = { name: string; url: string; dir: string };
+
+function selectStageFiles(project: Project, outletId: OutletId): StageFileCandidate[] {
+  const spec = OUTLETS[outletId];
+  const analysis = analyzeProjectOutlets(project);
+  const mfg = analyzeProjectManufacturing(project);
+  const seen = new Set<string>();
+  const out: StageFileCandidate[] = [];
+  const push = (name: string, url: string, dir: string) => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    out.push({ name, url, dir });
+  };
+
+  if (spec.stage === 'pcb') {
+    for (const f of analysis.pcbGate.pcbFiles) {
+      push(f.name, f.url, 'pcb');
+    }
+    for (const fab of project.engineering_spec?.pcb?.fab_files ?? []) {
+      push(fab.name, fab.url, 'pcb');
+    }
+  } else if (spec.stage === 'print3d') {
+    for (const f of analysis.print3dAssets.files) {
+      push(f.name, f.url, 'models');
+    }
+  } else if (spec.stage === 'cnc_mfg') {
+    for (const f of mfg.files) {
+      push(f.sanitizedFilename, f.url, 'cad');
+    }
+    for (const f of analysis.cncMfgAssets.cadFiles) {
+      push(f.name, f.url, 'cad');
+    }
+  } else if (spec.stage === 'crowdfunding' || spec.stage === 'retail') {
+    if (outletId === 'cults3d') {
+      for (const f of analysis.print3dAssets.files) {
+        push(f.name, f.url, 'models');
+      }
+    }
+    for (const imgUrl of analysis.visualAssets.imageUrls.slice(0, MAX_MEDIA_PACK_FILES)) {
+      const base = imgUrl.split('/').pop() || 'visual.png';
+      push(base, imgUrl, 'media');
+    }
+  }
+  return out;
+}
+
+export function buildOutletManifest(
+  project: Project,
+  outletId: OutletId,
+  config: Partial<OutletPackConfig> = {},
+  options?: { uploadBaseDir?: string; publicBaseDir?: string; siteOrigin?: string; mfgPrivateRfqUrl?: string },
+) {
+  const outletSpec = OUTLETS[outletId];
+  const origin = options?.siteOrigin || siteUrl();
+
+  // Preserve 100% of R78 response fields for xometry | mfg | thomasnet
+  if (isManufacturePlatform(outletId)) {
+    const eff = resolveEffectiveConfig(project, {
+      platform: outletId,
+      process: config.process,
+      material: config.material,
+      finish: config.finish,
+      tolerance: config.tolerance,
+      qty: config.qty,
+      leadTime: config.leadTime,
+      notes: config.notes,
+      thomasMode: config.thomasMode,
+    });
+    const legacy = buildRfqManifest(project, eff, options);
+    return {
+      ...legacy,
+      stage: outletSpec.stage,
+      briefLang: outletSpec.briefLang,
+      outletBrief: legacy.englishRfqBrief,
+      outlet: {
+        id: outletSpec.id,
+        stage: outletSpec.stage,
+        region: outletSpec.region,
+        briefLang: outletSpec.briefLang,
+        displayName_zh: outletSpec.displayName_zh,
+        displayName_en: outletSpec.displayName_en,
+        tagline_zh: outletSpec.tagline_zh,
+        tagline_en: outletSpec.tagline_en,
+        verifiedUrls: outletSpec.verifiedUrls,
+        supportedFormats: outletSpec.supportedFormats,
+      },
+    };
+  }
+
+  const analysis = analyzeProjectOutlets(project);
+  const targetUrl = buildOutletTargetUrl(outletId, project, config, {
+    mfgPrivateRfqUrl: options?.mfgPrivateRfqUrl,
+  });
+  const brief = buildOutletBrief(outletId, project, { ...config, outlet: outletId }, { siteOrigin: origin });
+  const candidates = selectStageFiles(project, outletId);
+  const filesWithAvailability = candidates.map((c) => {
+    const isLocal = c.url.startsWith('/') && !c.url.startsWith('//');
+    const resolved = isLocal
+      ? resolveSafeProjectLocalFile(c.url, {
+          uploadBaseDir: options?.uploadBaseDir,
+          publicBaseDir: options?.publicBaseDir,
+        })
+      : null;
+    return {
+      name: c.name,
+      sanitizedFilename: sanitizeCadFilename(c.name),
+      url: c.url,
+      dir: c.dir,
+      isLocalAsset: isLocal,
+      localExists: Boolean(resolved),
+      sizeBytes: resolved?.sizeBytes ?? null,
+    };
+  });
+
+  return {
+    schemaVersion: '2.0.0',
+    generatedAt: new Date().toISOString(),
+    stage: outletSpec.stage,
+    briefLang: outletSpec.briefLang,
+    project: {
+      slug: project.slug,
+      title_zh: project.title_zh,
+      title_en: project.title_en,
+      category: project.category,
+      cost_estimate: project.cost_estimate,
+      github_url: project.github_url,
+      bomCount: project.bom.length,
+    },
+    platform: {
+      id: outletSpec.id,
+      displayName: outletSpec.briefLang === 'zh' ? outletSpec.displayName_zh : outletSpec.displayName_en,
+      displayName_zh: outletSpec.displayName_zh,
+      displayName_en: outletSpec.displayName_en,
+      stage: outletSpec.stage,
+      region: outletSpec.region,
+      briefLang: outletSpec.briefLang,
+      verifiedUrls: outletSpec.verifiedUrls,
+      supportedFormats: outletSpec.supportedFormats,
+      domHints: outletSpec.domHints,
+      notes_zh: outletSpec.notes_zh,
+      notes_en: outletSpec.notes_en,
+    },
+    outlet: {
+      id: outletSpec.id,
+      stage: outletSpec.stage,
+      region: outletSpec.region,
+      briefLang: outletSpec.briefLang,
+      displayName_zh: outletSpec.displayName_zh,
+      displayName_en: outletSpec.displayName_en,
+      tagline_zh: outletSpec.tagline_zh,
+      tagline_en: outletSpec.tagline_en,
+      verifiedUrls: outletSpec.verifiedUrls,
+      supportedFormats: outletSpec.supportedFormats,
+    },
+    config: { ...config, outlet: outletId },
+    targetUrl,
+    packDownloadUrl: buildOutletPackDownloadUrl(project.slug, outletId, config),
+    pcbGate: analysis.pcbGate,
+    pricing: analysis.pricing,
+    files: filesWithAvailability,
+    outletBrief: brief,
+    ...(outletSpec.briefLang === 'en' ? { englishRfqBrief: brief } : {}),
+    walkthrough: {
+      steps_zh: outletSpec.steps_zh,
+      steps_en: outletSpec.steps_en,
+    },
+    zeroTrustNotice:
+      'Creative Guild never stores third-party credentials or cookies, never bypasses CAPTCHA, and never auto-clicks checkout, submit, or publish buttons.',
+  };
+}
+
+export function buildOutletPackZip(
+  project: Project,
+  outletId: OutletId,
+  config: Partial<OutletPackConfig> = {},
+  options?: { uploadBaseDir?: string; publicBaseDir?: string; siteOrigin?: string; mfgPrivateRfqUrl?: string; maxPackBytes?: number },
+): { zipBuffer: Buffer; filename: string; packedFiles: string[]; skippedFiles: Array<{ name: string; url: string; reason: string }> } {
+  // 100% backward compatibility for R78 xometry | mfg | thomasnet ZIP layout
+  if (isManufacturePlatform(outletId)) {
+    const eff = resolveEffectiveConfig(project, {
+      platform: outletId,
+      process: config.process,
+      material: config.material,
+      finish: config.finish,
+      tolerance: config.tolerance,
+      qty: config.qty,
+      leadTime: config.leadTime,
+      notes: config.notes,
+      thomasMode: config.thomasMode,
+    });
+    return buildRfqPackZip(project, eff, options);
+  }
+
+  const outletSpec = OUTLETS[outletId];
+  const origin = options?.siteOrigin || siteUrl();
+  const maxBytes = options?.maxPackBytes ?? MAX_RFQ_PACK_BYTES;
+  const analysis = analyzeProjectOutlets(project);
+  const targetUrl = buildOutletTargetUrl(outletId, project, config, {
+    mfgPrivateRfqUrl: options?.mfgPrivateRfqUrl,
+  });
+  const brief = buildOutletBrief(outletId, project, { ...config, outlet: outletId }, { siteOrigin: origin });
+  const bomCsv = buildBomCsv(project);
+
+  const entries: ZipEntry[] = [];
+  const packedAssets: string[] = [];
+  const skippedFiles: Array<{ name: string; url: string; reason: string }> = [];
+  let accumulatedBytes = 0;
+  let mediaBytes = 0;
+  let mediaCount = 0;
+  const usedNames = new Set<string>();
+
+  for (const cand of selectStageFiles(project, outletId)) {
+    if (!cand.url.startsWith('/') || cand.url.startsWith('//')) continue;
+    const resolved = resolveSafeProjectLocalFile(cand.url, {
+      uploadBaseDir: options?.uploadBaseDir,
+      publicBaseDir: options?.publicBaseDir,
+    });
+    if (!resolved) continue;
+
+    if (cand.dir === 'media') {
+      if (mediaCount >= MAX_MEDIA_PACK_FILES || mediaBytes + resolved.sizeBytes > MAX_MEDIA_PACK_BYTES) {
+        skippedFiles.push({
+          name: cand.name,
+          url: `${origin}${cand.url}`,
+          reason: 'Media pack cap reached; download high-res asset via URL',
+        });
+        continue;
+      }
+    }
+    if (resolved.sizeBytes > MAX_SINGLE_PACKED_FILE_BYTES) {
+      skippedFiles.push({
+        name: cand.name,
+        url: `${origin}${cand.url}`,
+        reason: 'Exceeds single-file pack limit',
+      });
+      continue;
+    }
+    if (accumulatedBytes + resolved.sizeBytes > maxBytes) {
+      skippedFiles.push({
+        name: cand.name,
+        url: `${origin}${cand.url}`,
+        reason: 'Exceeds total pack memory budget',
+      });
+      continue;
+    }
+
+    const bytes = fs.readFileSync(resolved.filePath);
+    accumulatedBytes += bytes.length;
+    if (cand.dir === 'media') {
+      mediaBytes += bytes.length;
+      mediaCount += 1;
+    }
+    let clean = sanitizeCadFilename(cand.name);
+    let entryPath = `${cand.dir}/${clean}`;
+    let dup = 2;
+    while (usedNames.has(entryPath)) {
+      const dot = clean.lastIndexOf('.');
+      const numbered = dot > 0 ? `${clean.slice(0, dot)}-${dup}${clean.slice(dot)}` : `${clean}-${dup}`;
+      entryPath = `${cand.dir}/${numbered}`;
+      dup += 1;
+    }
+    usedNames.add(entryPath);
+    entries.push({ name: entryPath, data: bytes });
+    packedAssets.push(entryPath);
+  }
+
+  // Stage-specific primary spec filename
+  const stageTxtName =
+    outletSpec.stage === 'pcb'
+      ? `PCB_ORDER_SPEC_${outletId}.txt`
+      : outletSpec.stage === 'print3d'
+        ? `PRINT3D_SPEC_${outletId}.txt`
+        : outletSpec.stage === 'cnc_mfg'
+          ? `RFQ_SPEC_${outletId}.txt`
+          : outletSpec.stage === 'crowdfunding'
+            ? `CROWDFUNDING_KIT_${outletId}.txt`
+            : `LISTING_KIT_${outletId}.txt`;
+
+  const specJson = {
+    schema_version: '2.0.0',
+    generated_at: new Date().toISOString(),
+    stage: outletSpec.stage,
+    outlet: outletId,
+    outlet_display_name: outletSpec.briefLang === 'zh' ? outletSpec.displayName_zh : outletSpec.displayName_en,
+    region: outletSpec.region,
+    brief_lang: outletSpec.briefLang,
+    project_slug: project.slug,
+    project_title: outletSpec.briefLang === 'zh' ? project.title_zh : project.title_en,
+    category: project.category,
+    github_url: project.github_url,
+    guild_url: `${origin}/${outletSpec.briefLang}/projects/${project.slug}`,
+    target_url: targetUrl,
+    pcb_fab_ready: outletSpec.stage === 'pcb' ? analysis.pcbGate.fabReady : undefined,
+    pricing_reference: analysis.pricing,
+    packed_files: packedAssets,
+    skipped_files: skippedFiles,
+    steps: outletSpec.briefLang === 'zh' ? outletSpec.steps_zh : outletSpec.steps_en,
+    brief,
+    zero_trust_notice:
+      outletSpec.briefLang === 'zh'
+        ? '仅在您本人已登录的浏览器会话中使用，绝不存储密码或 Cookie，绝不绕过验证码，最终提交或付款请由您本人手动确认。'
+        : 'Use only within your own signed-in browser session. No credentials stored; no CAPTCHA bypassed; confirm checkout or publishing manually.',
+  };
+
+  entries.push(
+    { name: 'BOM.csv', data: Buffer.from(bomCsv, 'utf8') },
+    { name: stageTxtName, data: Buffer.from(`${brief}\n`, 'utf8') },
+    { name: `OUTLET_SPEC_${outletId}.txt`, data: Buffer.from(`${brief}\n`, 'utf8') },
+    { name: `OUTLET_SPEC_${outletId}.json`, data: Buffer.from(`${JSON.stringify(specJson, null, 2)}\n`, 'utf8') },
+  );
+
+  // [P27] PCB Engineering Honesty Gate: always attach PROTOTYPE_WARNING.txt if fab_ready !== true
+  if (outletSpec.stage === 'pcb' && !analysis.pcbGate.fabReady) {
+    const warningText = buildPcbPrototypeWarningText(project, outletSpec.briefLang);
+    entries.push({ name: 'PROTOTYPE_WARNING.txt', data: Buffer.from(`${warningText}\n`, 'utf8') });
+  }
+
+  const zipBuffer = buildZip(entries);
+  const safeSlug = project.slug.replace(/[^a-z0-9-]/g, '') || 'project';
+  const filename = `${safeSlug}-${outletId}-outlet-pack.zip`;
 
   return {
     zipBuffer,

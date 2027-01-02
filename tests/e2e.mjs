@@ -676,53 +676,116 @@ try {
     });
   }
 
-  await step('US manufacturing workbench, RFQ pack API, /manufacture hub, persistent OrderGuideBar, and companion extension ZIP', async () => {
+  await step('Full-lifecycle 5-stage multi-outlet workbench, outlet-pack & rfq-pack API, /manufacture & /outlets hub, OrderGuideBar, and companion v2.0 ZIP', async () => {
     const mfgPage = await open();
-    // 1. Project page #order-manufacture workbench
+    // 1. Project page #order-manufacture 5-stage multi-outlet workbench
     await mfgPage.goto(`${BASE}/zh/projects/${sampleProject.slug}`);
     const workbench = mfgPage.getByTestId('manufacturing-workbench');
     await workbench.waitFor();
+    await workbench.getByTestId('outlet-relay-map').waitFor();
+
+    // Verify all 5 stage tabs and representative outlets
+    await workbench.getByTestId('stage-tab-pcb').click();
+    await workbench.getByTestId('pcb-honest-gate').waitFor();
+    await workbench.getByTestId('platform-card-jlc_cn').waitFor();
+    await workbench.getByTestId('platform-card-jlcpcb').waitFor();
+    await workbench.getByTestId('platform-card-jlc_cn').click();
+
+    await workbench.getByTestId('stage-tab-print3d').click();
+    await workbench.getByTestId('platform-card-bambu_cn').waitFor();
+    await workbench.getByTestId('platform-card-bambu_global').waitFor();
+    await workbench.getByTestId('platform-card-bambu_cn').click();
+
+    await workbench.getByTestId('stage-tab-cnc_mfg').click();
     await workbench.getByTestId('platform-card-xometry').waitFor();
     await workbench.getByTestId('platform-card-mfg').waitFor();
     await workbench.getByTestId('platform-card-thomasnet').waitFor();
-    await workbench.getByTestId('platform-card-mfg').click();
+    await workbench.getByTestId('platform-card-alibaba_1688').waitFor();
     await workbench.getByTestId('platform-card-xometry').click();
+
+    await workbench.getByTestId('stage-tab-crowdfunding').click();
+    await workbench.getByTestId('platform-card-kickstarter').waitFor();
+    await workbench.getByTestId('platform-card-modian').waitFor();
+    await workbench.getByTestId('platform-card-kickstarter').click();
+
+    await workbench.getByTestId('stage-tab-retail').click();
+    await workbench.getByTestId('platform-card-amazon').waitFor();
+    await workbench.getByTestId('platform-card-taobao').waitFor();
+    await workbench.getByTestId('platform-card-jd').waitFor();
+    await workbench.getByTestId('platform-card-creem').waitFor();
+    await workbench.getByTestId('platform-card-taobao').click();
+
+    // Switch to 3D print tab for clean screenshot
+    await workbench.getByTestId('stage-tab-print3d').click();
+    await noSideways(mfgPage);
     await shot(mfgPage, '18-project-manufacture-workbench');
 
-    // 2. RFQ pack manifest & ZIP download endpoints return HTTP 200
-    const manifestRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/rfq-pack?platform=xometry&format=manifest`);
-    assert.equal(manifestRes.status, 200);
-    assert.match(manifestRes.headers.get('cache-control') || '', /no-store/);
-    const manifestJson = await manifestRes.json();
-    assert.equal(manifestJson.platform.id, 'xometry');
-    assert.equal(/[一-鿿]/.test(manifestJson.englishRfqBrief), false, 'RFQ brief must be 100% pure English');
+    // 2. Overview, manifest & ZIP endpoints across all 5 stages return HTTP 200
+    const overviewRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/outlet-pack?format=overview`);
+    assert.equal(overviewRes.status, 200);
+    const overviewJson = await overviewRes.json();
+    assert.equal(overviewJson.outletCount, 41);
+
+    for (const [outletId, expectPureEn] of [
+      ['jlc_cn', false],
+      ['jlcpcb', true],
+      ['bambu_cn', false],
+      ['xometry', true],
+      ['kickstarter', true],
+      ['modian', false],
+      ['amazon', true],
+      ['taobao', false],
+      ['jd', false],
+    ]) {
+      const mRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/rfq-pack?platform=${outletId}&format=manifest`);
+      assert.equal(mRes.status, 200, `manifest ${outletId}`);
+      assert.match(mRes.headers.get('cache-control') || '', /no-store/);
+      const mJson = await mRes.json();
+      assert.equal(mJson.outlet.id, outletId);
+      if (expectPureEn) {
+        assert.equal(/[一-鿿]/.test(mJson.outletBrief), false, `${outletId} brief must be 100% pure English`);
+      }
+
+      const zRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/outlet-pack?platform=${outletId}&qty=5`);
+      assert.equal(zRes.status, 200, `zip ${outletId}`);
+      assert.match(zRes.headers.get('content-type') || '', /application\/zip/);
+      const zBytes = Buffer.from(await zRes.arrayBuffer());
+      assert.equal(zBytes.readUInt32LE(0), 0x04034b50, `${outletId} pack must be a valid PKZIP archive`);
+    }
 
     const badPlatRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/rfq-pack?platform=invalid&format=manifest`);
     assert.equal(badPlatRes.status, 400);
 
-    const zipRes = await fetch(`${BASE}/api/projects/${sampleProject.slug}/rfq-pack?platform=xometry&qty=5`);
-    assert.equal(zipRes.status, 200);
-    assert.match(zipRes.headers.get('content-type') || '', /application\/zip/);
-    const zipBytes = Buffer.from(await zipRes.arrayBuffer());
-    assert.equal(zipBytes.readUInt32LE(0), 0x04034b50, 'RFQ pack must be a valid PKZIP archive');
-
-    // 3. Companion extension ZIP download endpoint returns HTTP 200 valid PKZIP
+    // 3. Companion extension v2.0 ZIP download endpoint returns HTTP 200 valid PKZIP
     const extRes = await fetch(`${BASE}/api/companion/extension.zip`);
     assert.equal(extRes.status, 200);
     assert.match(extRes.headers.get('content-type') || '', /application\/zip/);
     const extBytes = Buffer.from(await extRes.arrayBuffer());
     assert.equal(extBytes.readUInt32LE(0), 0x04034b50, 'Companion extension must be a valid PKZIP archive');
 
-    // 4. /zh/manufacture and /en/manufacture bidirectional rendering + prefs persistence + domain allowlist
+    // 4. /en/manufacture, /zh/outlets, and /zh/manufacture rendering + planner + prefs persistence
     await mfgPage.goto(`${BASE}/en/manufacture`);
-    await mfgPage.getByRole('heading', { level: 1, name: /Manufacturing Order/ }).waitFor();
+    await mfgPage.getByRole('heading', { level: 1, name: /Full-Lifecycle Outlets/ }).waitFor();
+    await noSideways(mfgPage);
+
+    await mfgPage.goto(`${BASE}/zh/outlets`);
+    await mfgPage.getByRole('heading', { level: 1, name: /全链路制造与上架出口中心/ }).waitFor();
+    await mfgPage.getByTestId('project-outlet-planner').waitFor();
+    await mfgPage.getByTestId('planner-result').waitFor();
     await noSideways(mfgPage);
 
     await mfgPage.goto(`${BASE}/zh/manufacture`);
-    await mfgPage.getByRole('heading', { level: 1, name: /制造下单与持续指引中心/ }).waitFor();
+    await mfgPage.getByRole('heading', { level: 1, name: /全链路制造与上架出口中心/ }).waitFor();
+    await mfgPage.getByTestId('planner-result').waitFor();
     await mfgPage.getByTestId('download-companion-zip-btn').waitFor();
     await mfgPage.getByTestId('bookmarklet-drag-link').waitFor();
     await noSideways(mfgPage);
+
+    // Switch project in planner and confirm live update
+    if (secondaryProject && secondaryProject.slug !== sampleProject.slug) {
+      await mfgPage.getByTestId('planner-project-select').selectOption(secondaryProject.slug);
+      await mfgPage.getByTestId('planner-result').waitFor();
+    }
 
     // Reject invalid non-mfg.com Private RFQ URL
     await mfgPage.getByTestId('mfg-private-url-input').fill('https://evil.example.com/phish');
@@ -736,10 +799,12 @@ try {
     await mfgPage.getByTestId('save-prefs-btn').click();
     await mfgPage.getByTestId('prefs-saved-msg').waitFor();
 
-    // Create a tracked order -> verify persistent OrderGuideBar survives navigation & reload
+    // Create a tracked Bambu 3D print record -> verify persistent OrderGuideBar shows stage badge across pages
+    await mfgPage.getByTestId('quick-order-platform-select').selectOption('bambu_cn');
     await mfgPage.getByTestId('create-quick-order-btn').click();
     await mfgPage.getByTestId('tracked-order-card').first().waitFor();
     await mfgPage.getByTestId('order-guide-bar').waitFor();
+    await mfgPage.getByTestId('guide-bar-stage-badge').waitFor();
     await shot(mfgPage, '19-manufacture-hub-zh');
 
     await mfgPage.reload();
@@ -756,19 +821,22 @@ try {
     });
     assert.ok(createdOrderId, 'Expected tracked order id in localStorage');
     await mfgPage.goto(
-      `${BASE}/zh/manufacture?log_order=${encodeURIComponent(createdOrderId)}&quote_url=${encodeURIComponent('https://www.xometry.com/quoting/quote/demo-123')}`,
+      `${BASE}/zh/manufacture?log_order=${encodeURIComponent(createdOrderId)}&quote_url=${encodeURIComponent('https://makerworld.com.cn/zh/models/demo-123')}`,
     );
     await mfgPage.getByTestId('hub-status-banner').waitFor();
 
     // Navigate back to home page -> OrderGuideBar still visible across pages!
     await mfgPage.goto(`${BASE}/zh`);
     await mfgPage.getByTestId('order-guide-bar').waitFor();
-    await mfgPage.getByText(/继续您的制造下单指引/).waitFor();
+    await mfgPage.getByText(/继续您的全链路指引/).waitFor();
 
-    // Mobile 375px check on /zh/manufacture (zero sideways scroll)
+    // Mobile 375px check on /zh/manufacture and /zh/outlets (zero sideways scroll)
     const mfgPhone = await open({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true });
     await mfgPhone.goto(`${BASE}/zh/manufacture`);
-    await mfgPhone.getByRole('heading', { level: 1, name: /制造下单与持续指引中心/ }).waitFor();
+    await mfgPhone.getByRole('heading', { level: 1, name: /全链路制造与上架出口中心/ }).waitFor();
+    await noSideways(mfgPhone);
+    await mfgPhone.goto(`${BASE}/zh/projects/${sampleProject.slug}`);
+    await mfgPhone.getByTestId('manufacturing-workbench').waitFor();
     await noSideways(mfgPhone);
     await mfgPhone.context().close();
     await mfgPage.context().close();

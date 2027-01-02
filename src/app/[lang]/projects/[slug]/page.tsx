@@ -13,7 +13,6 @@ import { Thumb } from '@/components/thumb.tsx';
 import { getDb } from '@/lib/db.ts';
 import { hasAnyEngineeringContent, sortPcbImages, type EngineeringSpec } from '@/lib/engineering.ts';
 import { formatCost, formatDate, getDict, isLang, pick, type Dict, type Lang } from '@/lib/i18n.ts';
-import { shouldShowManufacturingWorkbench } from '@/lib/manufacture.ts';
 import { getProject, listForks } from '@/lib/projects.ts';
 import type { Phase, PhaseKey, PhaseStatus, Project } from '@/lib/schema.ts';
 
@@ -231,7 +230,7 @@ export default async function ProjectPage({ params }: Props) {
   const latest = project.phases.findLast((p) => p.status !== 'planned') ?? project.phases[0];
   const spec = project.engineering_spec;
   const showEngineering = hasAnyEngineeringContent(spec);
-  const showManufacture = shouldShowManufacturingWorkbench(project);
+  const showManufacture = true;
 
   const hasAssemblyWorkbench = Boolean(
     spec &&
